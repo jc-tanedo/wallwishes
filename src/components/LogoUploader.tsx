@@ -5,6 +5,7 @@ import { Button, useSnackbar } from 'm3-expressive-react';
 import { ImagePlus, Trash2 } from 'lucide-react';
 
 export interface LogoUploaderProps {
+  kind?: 'logo' | 'background';
   value: string | null;
   onChange: (dataUrl: string | null) => void;
 }
@@ -12,9 +13,11 @@ export interface LogoUploaderProps {
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
 const MAX_BYTES = 1_800_000;
 
-export function LogoUploader({ value, onChange }: LogoUploaderProps) {
+export function LogoUploader({ value, onChange, kind = 'logo' }: LogoUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const { show } = useSnackbar();
+  const isLogo = kind === 'logo';
+  const label = isLogo ? 'Logo' : 'Background';
 
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -22,12 +25,12 @@ export function LogoUploader({ value, onChange }: LogoUploaderProps) {
     if (!file) return;
 
     if (!ALLOWED_TYPES.includes(file.type)) {
-      void show('Please select a PNG, JPEG, or WebP logo image');
+      void show(`Please select a PNG, JPEG, or WebP ${kind} image`);
       return;
     }
 
     if (file.size > MAX_BYTES) {
-      void show('Logo must be smaller than 1.8 MB');
+      void show(`${label} must be smaller than 1.8 MB`);
       return;
     }
 
@@ -37,6 +40,7 @@ export function LogoUploader({ value, onChange }: LogoUploaderProps) {
         onChange(reader.result);
       }
     };
+    reader.onerror = () => void show('Could not read the image');
     reader.readAsDataURL(file);
   };
 
@@ -52,7 +56,7 @@ export function LogoUploader({ value, onChange }: LogoUploaderProps) {
 
       {value ? (
         <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-1.5 ring-1 ring-black/10">
-          <img src={value} alt="Event logo preview" className="h-full w-full object-contain" />
+          <img src={value} alt={`${label} thumbnail`} className="h-full w-full object-contain" />
         </div>
       ) : (
         <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[var(--md-sys-color-surface-container)] text-[var(--md-sys-color-on-surface-variant)]">
@@ -62,10 +66,11 @@ export function LogoUploader({ value, onChange }: LogoUploaderProps) {
 
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
-          Event Logo (Optional)
+          {isLogo ? 'Event Logo (Optional)' : 'Background image'}
         </span>
         <span className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-          PNG, JPEG, or WebP up to 1.8 MB — shown on Kiosk, Big Screen &amp; exported posters
+          PNG, JPEG, or WebP up to 1.8 MB
+          {isLogo && ' — shown on Kiosk, Big Screen & exported posters'}
         </span>
       </div>
 
@@ -76,7 +81,7 @@ export function LogoUploader({ value, onChange }: LogoUploaderProps) {
           size="xs"
           onClick={() => inputRef.current?.click()}
         >
-          {value ? 'Replace' : 'Upload Logo'}
+          {value ? 'Replace' : `Upload ${label}`}
         </Button>
         {value && (
           <Button

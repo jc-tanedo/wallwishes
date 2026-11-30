@@ -52,14 +52,15 @@ import { useAppTheme } from '@/components/AppThemeProvider';
 import { LogoUploader } from '@/components/LogoUploader';
 import { QrCodeCard } from '@/components/QrCodeCard';
 import { SeedColorPicker } from '@/components/SeedColorPicker';
+import { ShowcaseBackgroundEditor } from '@/components/ShowcaseBackgroundEditor';
 import { downloadSessionAccessCardPng } from '@/components/SessionAccessDialog';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { getRecentSessions, removeRecentSession, saveRecentSession } from '@/lib/recent-sessions';
-import type { FieldsConfig, PledgeRecord, SessionPublic, ThemeMode } from '@/lib/types';
+import type { FieldsConfig, PledgeRecord, SessionPublic, ShowcaseBackground, ThemeMode } from '@/lib/types';
 import { buildPublicUrl, parseSessionInput, withBasePath } from '@/lib/url';
 
 type VisibilityFilter = 'all' | 'visible' | 'hidden';
-type AdminTab = 'pledges' | 'exports' | 'share' | 'settings';
+type AdminTab = 'pledges' | 'exports' | 'share' | 'settings' | 'background';
 
 const columnHelper = createColumnHelper<PledgeRecord>();
 
@@ -106,6 +107,7 @@ function AdminDashboardInner() {
   const [draftFloatingSignatures, setDraftFloatingSignatures] = useState(true);
   const [draftShowShowcaseHeader, setDraftShowShowcaseHeader] = useState(false);
   const [draftFields, setDraftFields] = useState<FieldsConfig | null>(null);
+  const [draftBackground, setDraftBackground] = useState<ShowcaseBackground | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
   const syncDraftFromSession = useCallback((s: SessionPublic) => {
@@ -122,6 +124,7 @@ function AdminDashboardInner() {
     setDraftSpotlightSeconds(s.spotlight_seconds);
     setDraftFloatingSignatures(s.floating_signatures);
     setDraftShowShowcaseHeader(s.show_showcase_header);
+    setDraftBackground(s.showcase_background);
     setDraftFields(s.fields_config);
     setPosterTheme(s.default_theme);
   }, []);
@@ -420,13 +423,8 @@ function AdminDashboardInner() {
     }
   };
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!draftTitle.trim() || !draftFields) {
-      void show('Event title is required');
-      return;
-    }
-
+  const saveSessionSettings = async (patch: Partial<SessionPublic>, message: string) => {
+    if (savingSettings) return;
     setSavingSettings(true);
     try {
       const res = await fetch(withBasePath(`/api/sessions/${sessionId}`), {
@@ -435,22 +433,7 @@ function AdminDashboardInner() {
           'Content-Type': 'application/json',
           'x-admin-token': adminToken,
         },
-        body: JSON.stringify({
-          title: draftTitle.trim(),
-          subtitle: draftSubtitle.trim(),
-          pledge_statement: draftStatement.trim(),
-          logo_data_url: draftLogo,
-          seed_color: draftSeedColor,
-          default_theme: draftDefaultTheme,
-          kiosk_reset_seconds: draftResetSeconds,
-          grid_columns: draftCols,
-          grid_rows: draftRows,
-          page_interval_seconds: draftPageInterval,
-          spotlight_seconds: draftSpotlightSeconds,
-          floating_signatures: draftFloatingSignatures,
-          show_showcase_header: draftShowShowcaseHeader,
-          fields_config: draftFields,
-        }),
+        body: JSON.stringify(patch),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -467,12 +450,37 @@ function AdminDashboardInner() {
         adminToken,
         lastVisitedAt: new Date().toISOString(),
       });
-      void show('Settings saved & pushed live to connected screens');
+      void show(message);
     } catch {
       void show('Network error saving settings');
     } finally {
       setSavingSettings(false);
     }
+  };
+
+  const handleSaveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draftTitle.trim() || !draftFields) {
+      void show('Event title is required');
+      return;
+    }
+
+    void saveSessionSettings({
+      title: draftTitle.trim(),
+      subtitle: draftSubtitle.trim(),
+      pledge_statement: draftStatement.trim(),
+      logo_data_url: draftLogo,
+      seed_color: draftSeedColor,
+      default_theme: draftDefaultTheme,
+      kiosk_reset_seconds: draftResetSeconds,
+      grid_columns: draftCols,
+      grid_rows: draftRows,
+      page_interval_seconds: draftPageInterval,
+      spotlight_seconds: draftSpotlightSeconds,
+      floating_signatures: draftFloatingSignatures,
+      show_showcase_header: draftShowShowcaseHeader,
+      fields_config: draftFields,
+    }, 'Settings saved & pushed live to connected screens');
   };
 
   const handleDeleteSession = async () => {
@@ -828,6 +836,12 @@ function AdminDashboardInner() {
                 value="settings"
                 label="Wall Settings"
                 icon={<Settings className="h-4 w-4" />}
+                iconPosition="start"
+              />
+              <Tab
+                value="background"
+                label="Background"
+                icon={<ImageIcon className="h-4 w-4" />}
                 iconPosition="start"
               />
             </Tabs>
@@ -1194,6 +1208,17 @@ function AdminDashboardInner() {
                 />
               </div>
             </div>
+          </TabPanel>
+
+          <TabPanel value="background" className="pt-4">
+            <ShowcaseBackgroundEditor
+              session={session}
+              pledges={pledges}
+              background={draftBackground}
+              onChange={setDraftBackground}
+              onSave={() => void saveSessionSettings({ showcase_background: draftBackground }, 'Showcase background saved')}
+              saving={savingSettings}
+            />
           </TabPanel>
 
           {/* TAB 4: WALL SETTINGS */}
