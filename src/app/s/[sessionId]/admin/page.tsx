@@ -864,7 +864,7 @@ function AdminDashboardInner() {
                 </Card>
                 <Card variant="filled" className="rounded-3xl p-5">
                   <div className="text-xs font-semibold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-                    Wall Page Grid
+                    Maximum Wall Grid
                   </div>
                   <div className="mt-1 font-brand text-3xl font-extrabold">
                     {session.grid_columns} × {session.grid_rows}
@@ -1293,7 +1293,7 @@ function AdminDashboardInner() {
                   <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
                     <div className="space-y-2">
                       <div className="flex justify-between text-sm font-semibold">
-                        <span>Wall Columns</span>
+                        <span>Maximum Wall Columns</span>
                         <span className="font-mono">{draftCols} columns</span>
                       </div>
                       <Slider
@@ -1304,6 +1304,9 @@ function AdminDashboardInner() {
                         value={draftCols}
                         onChange={(_ev, val) => setDraftCols(Number(val))}
                       />
+                      <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
+                        Starts at two columns and grows as pledges fill the wall.
+                      </p>
                     </div>
 
                     <div className="space-y-2">

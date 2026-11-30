@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import QRCode from 'qrcode';
 import { AnimatedSignature } from '@/components/AnimatedSignature';
 import { useAppTheme } from '@/components/AppThemeProvider';
@@ -24,10 +24,44 @@ import { saveRecentSession } from '@/lib/recent-sessions';
 import type { PledgeRecord, SessionPublic } from '@/lib/types';
 import { buildPublicUrl, withBasePath } from '@/lib/url';
 
+function measureSignature(container: HTMLElement | null | undefined) {
+  const svg = container?.querySelector('svg');
+  const matrix = svg?.getScreenCTM();
+  const viewBox = svg?.viewBox.baseVal;
+  const path = svg?.querySelector('path');
+  if (!matrix || !viewBox || !path || matrix.a <= 0 || matrix.d <= 0) return null;
+
+  // Measure the fitted viewBox so the landing also matches signatures in non-square tiles.
+  const origin = new DOMPoint(viewBox.x, viewBox.y).matrixTransform(matrix);
+  return {
+    x: origin.x,
+    y: origin.y,
+    width: viewBox.width * matrix.a,
+    height: viewBox.height * matrix.d,
+    ink: getComputedStyle(path).fill,
+  };
+}
+
+type SignaturePosition = NonNullable<ReturnType<typeof measureSignature>>;
+
+interface ShowcaseGrid {
+  cols: number;
+  rows: number;
+  pledgeCount: number;
+}
+
+interface SpotlightLanding {
+  grid: ShowcaseGrid;
+  pledge: PledgeRecord;
+  from: SignaturePosition;
+  to: SignaturePosition;
+}
+
 export default function ShowcaseWallPage() {
   const params = useParams<{ sessionId: string }>();
   const sessionId = params.sessionId;
   const { mode, setMode, setSeedColor } = useAppTheme();
+  const reduceMotion = useReducedMotion();
 
   const [session, setSession] = useState<SessionPublic | null>(null);
   const [pledges, setPledges] = useState<PledgeRecord[]>([]);
@@ -46,14 +80,15 @@ export default function ShowcaseWallPage() {
   // Spotlight FIFO queue
   const [spotlightQueue, setSpotlightQueue] = useState<PledgeRecord[]>([]);
   const [activeSpotlight, setActiveSpotlight] = useState<PledgeRecord | null>(null);
+  const [landing, setLanding] = useState<SpotlightLanding | null>(null);
+  const spotlightSignatureRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const gridLayoutRef = useRef<ShowcaseGrid>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
   // Auto-hiding floating HUD
   const [hudVisible, setHudVisible] = useState(true);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const pledgesRef = useRef<PledgeRecord[]>([]);
-  pledgesRef.current = pledges;
 
   const revealHud = useCallback(() => {
     setHudVisible(true);
@@ -170,6 +205,7 @@ export default function ShowcaseWallPage() {
         if (pledge.is_hidden) {
           setSpotlightQueue((q) => q.filter((p) => p.id !== pledge.id));
           setActiveSpotlight((curr) => (curr?.id === pledge.id ? null : curr));
+          setLanding((curr) => (curr?.pledge.id === pledge.id ? null : curr));
         }
         setPledges((prev) => {
           const without = prev.filter((p) => p.id !== pledge.id);
@@ -188,6 +224,7 @@ export default function ShowcaseWallPage() {
         const { pledgeId } = JSON.parse(ev.data) as { pledgeId: string };
         setSpotlightQueue((q) => q.filter((p) => p.id !== pledgeId));
         setActiveSpotlight((curr) => (curr?.id === pledgeId ? null : curr));
+        setLanding((curr) => (curr?.pledge.id === pledgeId ? null : curr));
         setPledges((prev) => prev.filter((p) => p.id !== pledgeId));
       } catch {
         // Ignore
@@ -237,34 +274,57 @@ export default function ShowcaseWallPage() {
     };
   }, [sessionId, fetchInitialState, setSeedColor]);
 
-  const cols = Math.max(2, Math.min(8, session?.grid_columns ?? 5));
-  const rows = Math.max(1, Math.min(6, session?.grid_rows ?? 3));
+  const maxColumns = Math.max(2, Math.min(8, session?.grid_columns ?? 5));
+  const configuredRows = Math.max(1, Math.min(6, session?.grid_rows ?? 3));
+  // Hold the landing tile in place if more pledges arrive during the animation.
+  const grid: ShowcaseGrid = landing?.grid ?? {
+    cols: Math.min(maxColumns, Math.max(2, Math.ceil(pledges.length / configuredRows))),
+    rows: configuredRows,
+    pledgeCount: pledges.length,
+  };
+  gridLayoutRef.current = grid;
+  const { cols, rows, pledgeCount } = grid;
   const perPage = cols * rows;
   const spotlightSeconds = session?.spotlight_seconds ?? 5;
+  const spotlightInProgress = Boolean(activeSpotlight || landing);
+  const activePledgeId = activeSpotlight?.id;
+  const spotlightIndex = activePledgeId
+    ? pledges.findIndex((pledge) => pledge.id === activePledgeId)
+    : -1;
 
   useEffect(() => {
-    if (activeSpotlight || spotlightQueue.length === 0) return;
+    if (spotlightInProgress || spotlightQueue.length === 0) return;
 
     const [next, ...rest] = spotlightQueue;
     setSpotlightQueue(rest);
+    setHighlightedId(null);
     setActiveSpotlight(next);
-  }, [activeSpotlight, spotlightQueue]);
+  }, [spotlightInProgress, spotlightQueue]);
 
-  // Time the active pledge independently of arrivals in the queue.
+  useEffect(() => {
+    if (spotlightIndex >= 0) setCurrentPage(Math.floor(spotlightIndex / perPage));
+  }, [spotlightIndex, perPage]);
+
+  // Keep the dismissal timer in sync with the progress bar and independent of queue arrivals.
   useEffect(() => {
     if (!activeSpotlight) return;
 
     const timer = setTimeout(() => {
-      const index = pledgesRef.current.findIndex((pledge) => pledge.id === activeSpotlight.id);
-      if (index >= 0) {
-        setCurrentPage(Math.floor(index / perPage));
+      const selector = `[data-signature-id="${CSS.escape(activeSpotlight.id)}"]`;
+      const tile = gridRef.current?.querySelector<HTMLElement>(selector);
+      const from = reduceMotion ? null : measureSignature(spotlightSignatureRef.current);
+      const to = from ? measureSignature(tile) : null;
+      const grid = gridLayoutRef.current;
+      if (from && to && grid) {
+        setLanding({ pledge: activeSpotlight, from, to, grid });
+      } else {
         setHighlightedId(activeSpotlight.id);
       }
       setActiveSpotlight(null);
     }, spotlightSeconds * 1000);
 
     return () => clearTimeout(timer);
-  }, [activeSpotlight, perPage, spotlightSeconds]);
+  }, [activeSpotlight, reduceMotion, spotlightSeconds]);
 
   useEffect(() => {
     if (!highlightedId) return;
@@ -272,7 +332,7 @@ export default function ShowcaseWallPage() {
     return () => clearTimeout(t);
   }, [highlightedId]);
 
-  const totalPages = Math.max(1, Math.ceil(pledges.length / perPage));
+  const totalPages = Math.max(1, Math.ceil(pledgeCount / perPage));
   const safePage = Math.min(currentPage, totalPages - 1);
 
   const visibleSlice = useMemo(() => {
@@ -282,13 +342,13 @@ export default function ShowcaseWallPage() {
 
   // Auto-paginate between grid pages
   useEffect(() => {
-    if (totalPages <= 1 || isPaused || activeSpotlight) return;
+    if (totalPages <= 1 || isPaused || spotlightInProgress) return;
     const intervalMs = (session?.page_interval_seconds ?? 10) * 1000;
     const id = setInterval(() => {
       setCurrentPage((prev) => (prev + 1) % totalPages);
     }, intervalMs);
     return () => clearInterval(id);
-  }, [totalPages, isPaused, activeSpotlight, session?.page_interval_seconds]);
+  }, [totalPages, isPaused, spotlightInProgress, session?.page_interval_seconds]);
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -429,6 +489,7 @@ export default function ShowcaseWallPage() {
           <AnimatePresence mode="wait">
             <motion.div
               key={safePage}
+              ref={gridRef}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
@@ -454,14 +515,20 @@ export default function ShowcaseWallPage() {
                         : 'border-[var(--md-sys-color-outline-variant)]/70 shadow-xs'),
                     ].filter(Boolean).join(' ')}
                   >
-                    <div className={[
-                      'flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2',
-                      !floatingSignatures && 'rounded-2xl bg-white shadow-xs ring-1 ring-black/5',
-                    ].filter(Boolean).join(' ')}>
+                    <div
+                      data-signature-id={pledge.id}
+                      className={[
+                        'flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2',
+                        !floatingSignatures && 'rounded-2xl bg-white shadow-xs ring-1 ring-black/5',
+                      ].filter(Boolean).join(' ')}
+                    >
                       <AnimatedSignature
                         strokeData={pledge.signature_strokes}
                         inkColor={floatingSignatures ? 'var(--md-sys-color-on-surface)' : '#111827'}
-                        className="h-full max-h-full w-full"
+                        className={[
+                          'h-full max-h-full w-full',
+                          (activePledgeId === pledge.id || landing?.pledge.id === pledge.id) && 'opacity-0',
+                        ].filter(Boolean).join(' ')}
                       />
                     </div>
 
@@ -496,6 +563,7 @@ export default function ShowcaseWallPage() {
                   key={idx}
                   type="button"
                   aria-label={`Go to page ${idx + 1}`}
+                  disabled={spotlightInProgress}
                   onClick={() => setCurrentPage(idx)}
                   className={[
                     'h-2.5 rounded-full transition-all duration-300 cursor-pointer',
@@ -533,7 +601,7 @@ export default function ShowcaseWallPage() {
       </main>
 
       {/* Spotlight Hero Overlay (Queued Entrance for New Pledges) */}
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" custom={Boolean(landing)}>
         {activeSpotlight && (
           <motion.div
             key={activeSpotlight.id}
@@ -544,15 +612,17 @@ export default function ShowcaseWallPage() {
             className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 backdrop-blur-md"
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.84, y: 32 }}
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.84, y: 32 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.9, y: -24 }}
+              exit={{ opacity: 0 }}
               transition={{ type: 'spring', stiffness: 280, damping: 24 }}
               className={[
                 'flex w-full max-w-4xl flex-col items-center gap-6 p-8 text-center sm:p-12',
-                floatingSignatures
-                  ? 'text-white'
-                  : 'rounded-[40px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--md-sys-color-on-surface)] shadow-2xl',
+                mode === 'light'
+                  ? 'rounded-[40px] bg-white text-black shadow-2xl'
+                  : floatingSignatures
+                    ? 'text-white'
+                    : 'rounded-[40px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--md-sys-color-on-surface)] shadow-2xl',
               ].join(' ')}
             >
               {showShowcaseHeader && (
@@ -562,18 +632,27 @@ export default function ShowcaseWallPage() {
                 </div>
               )}
 
-              <div className={[
-                'w-full p-6 sm:p-10',
-                !floatingSignatures && 'rounded-[28px] bg-white shadow-inner ring-1 ring-black/10',
-              ].filter(Boolean).join(' ')}>
+              <motion.div
+                ref={spotlightSignatureRef}
+                variants={{
+                  dismiss: (isLanding: boolean) => isLanding
+                    ? { opacity: 0, transition: { duration: 0 } }
+                    : {},
+                }}
+                exit="dismiss"
+                className={[
+                  'w-full p-6 sm:p-10',
+                  !floatingSignatures && 'rounded-[28px] bg-white shadow-inner ring-1 ring-black/10',
+                ].filter(Boolean).join(' ')}
+              >
                 <AnimatedSignature
                   key={activeSpotlight.id}
                   strokeData={activeSpotlight.signature_strokes}
                   animate={true}
-                  inkColor={floatingSignatures ? 'currentColor' : '#111827'}
+                  inkColor={mode === 'light' || !floatingSignatures ? '#000000' : '#FFFFFF'}
                   className="mx-auto h-52 w-full sm:h-72"
                 />
-              </div>
+              </motion.div>
 
               {(activeSpotlight.name || activeSpotlight.organization || activeSpotlight.message) && (
                 <div className="space-y-1.5">
@@ -594,10 +673,47 @@ export default function ShowcaseWallPage() {
                   )}
                 </div>
               )}
+
+              <div className="h-1 w-24 overflow-hidden rounded-full bg-current/15" aria-hidden="true">
+                <motion.div
+                  key={spotlightSeconds}
+                  initial={{ scaleX: 1 }}
+                  animate={{ scaleX: 0 }}
+                  transition={{ duration: spotlightSeconds, ease: 'linear' }}
+                  className="h-full w-full origin-left rounded-full bg-current/60"
+                />
+              </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {landing && (
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-50 origin-top-left"
+          style={{
+            left: landing.from.x,
+            top: landing.from.y,
+            width: landing.from.width,
+            height: landing.from.height,
+            color: landing.from.ink,
+          }}
+          animate={{
+            x: landing.to.x - landing.from.x,
+            y: landing.to.y - landing.from.y,
+            scale: landing.to.width / landing.from.width,
+            color: [landing.from.ink, landing.from.ink, landing.to.ink],
+          }}
+          transition={{ duration: 0.48, ease: [0.4, 0, 0.2, 1], times: [0, 0.45, 1] }}
+          onAnimationComplete={() => {
+            setHighlightedId(landing.pledge.id);
+            setLanding(null);
+          }}
+        >
+          <AnimatedSignature strokeData={landing.pledge.signature_strokes} inkColor="currentColor" className="block h-full w-full" />
+        </motion.div>
+      )}
 
       {/* Auto-Hiding Floating Control Pill */}
       <AnimatePresence>
@@ -615,7 +731,7 @@ export default function ShowcaseWallPage() {
                 variant="standard"
                 size="sm"
                 aria-label="Previous Page"
-                disabled={totalPages <= 1}
+                disabled={totalPages <= 1 || spotlightInProgress}
                 onClick={() => setCurrentPage((p) => (p - 1 + totalPages) % totalPages)}
                 icon={<ChevronLeft className="h-5 w-5" />}
               />
@@ -638,7 +754,7 @@ export default function ShowcaseWallPage() {
                 variant="standard"
                 size="sm"
                 aria-label="Next Page"
-                disabled={totalPages <= 1}
+                disabled={totalPages <= 1 || spotlightInProgress}
                 onClick={() => setCurrentPage((p) => (p + 1) % totalPages)}
                 icon={<ChevronRight className="h-5 w-5" />}
               />
