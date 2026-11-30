@@ -103,6 +103,8 @@ function AdminDashboardInner() {
   const [draftRows, setDraftRows] = useState(3);
   const [draftPageInterval, setDraftPageInterval] = useState(10);
   const [draftSpotlightSeconds, setDraftSpotlightSeconds] = useState(5);
+  const [draftFloatingSignatures, setDraftFloatingSignatures] = useState(true);
+  const [draftShowShowcaseHeader, setDraftShowShowcaseHeader] = useState(false);
   const [draftFields, setDraftFields] = useState<FieldsConfig | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -118,6 +120,8 @@ function AdminDashboardInner() {
     setDraftRows(s.grid_rows);
     setDraftPageInterval(s.page_interval_seconds);
     setDraftSpotlightSeconds(s.spotlight_seconds);
+    setDraftFloatingSignatures(s.floating_signatures);
+    setDraftShowShowcaseHeader(s.show_showcase_header);
     setDraftFields(s.fields_config);
     setPosterTheme(s.default_theme);
   }, []);
@@ -345,7 +349,7 @@ function AdminDashboardInner() {
           void show('Could not trigger spotlight');
           return;
         }
-        void show(`Spotlighted ${pledge.name} on the big screen`);
+        void show(`Spotlighted ${pledge.name || 'pledge'} on the big screen`);
       } catch {
         void show('Network error triggering spotlight');
       }
@@ -370,7 +374,7 @@ function AdminDashboardInner() {
         return;
       }
       setPledges((prev) => prev.filter((p) => p.id !== target.id));
-      void show(`Deleted pledge from ${target.name}`);
+      void show(`Deleted pledge from ${target.name || 'unnamed signer'}`);
     } catch {
       void show('Network error deleting pledge');
     }
@@ -443,6 +447,8 @@ function AdminDashboardInner() {
           grid_rows: draftRows,
           page_interval_seconds: draftPageInterval,
           spotlight_seconds: draftSpotlightSeconds,
+          floating_signatures: draftFloatingSignatures,
+          show_showcase_header: draftShowShowcaseHeader,
           fields_config: draftFields,
         }),
       });
@@ -535,7 +541,7 @@ function AdminDashboardInner() {
           return (
             <div className="min-w-[150px]">
               <div className="font-semibold text-[var(--md-sys-color-on-surface)]">
-                {p.name}
+                {p.name || 'Unnamed pledge'}
               </div>
               {p.organization && (
                 <div className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
@@ -585,7 +591,7 @@ function AdminDashboardInner() {
             <div className="flex items-center gap-2">
               <Switch
                 selected={!p.is_hidden}
-                aria-label={`Show ${p.name} on showcase wall`}
+                aria-label={`Show ${p.name || 'unnamed pledge'} on showcase wall`}
                 onChange={(_ev, selected) => void handleToggleVisibility(p, selected)}
               />
               <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
@@ -610,7 +616,7 @@ function AdminDashboardInner() {
                   type="button"
                   variant="tonal"
                   size="xs"
-                  aria-label={`Spotlight ${p.name}`}
+                  aria-label={`Spotlight ${p.name || 'unnamed pledge'}`}
                   disabled={p.is_hidden}
                   onClick={() => void handleSpotlight(p)}
                   icon={<Sparkles className="h-3.5 w-3.5" />}
@@ -623,7 +629,7 @@ function AdminDashboardInner() {
                     type="button"
                     variant="standard"
                     size="xs"
-                    aria-label={`Download ${p.name} SVG`}
+                    aria-label={`Download ${p.name || 'unnamed pledge'} SVG`}
                     icon={<Download className="h-3.5 w-3.5" />}
                   />
                 </a>
@@ -634,7 +640,7 @@ function AdminDashboardInner() {
                   type="button"
                   variant="standard"
                   size="xs"
-                  aria-label={`Delete ${p.name}`}
+                  aria-label={`Delete ${p.name || 'unnamed pledge'}`}
                   onClick={() => setDeleteTarget(p)}
                   icon={<Trash2 className="h-3.5 w-3.5 text-[var(--md-sys-color-error)]" />}
                 />
@@ -1267,6 +1273,23 @@ function AdminDashboardInner() {
                     Showcase Layout &amp; Kiosk Timing
                   </h2>
 
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+                      Floating signatures
+                      <Switch
+                        selected={draftFloatingSignatures}
+                        onChange={(_ev, value) => setDraftFloatingSignatures(value)}
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+                      Show showcase header
+                      <Switch
+                        selected={draftShowShowcaseHeader}
+                        onChange={(_ev, value) => setDraftShowShowcaseHeader(value)}
+                      />
+                    </label>
+                  </div>
+
                   <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
                     <div className="space-y-2">
                       <div className="flex justify-between text-sm font-semibold">
@@ -1439,7 +1462,7 @@ function AdminDashboardInner() {
         }
       >
         <p className="text-sm">
-          Permanently remove <strong>{deleteTarget?.name}</strong> and their signature from this
+          Permanently remove <strong>{deleteTarget?.name || 'this pledge'}</strong> and its signature from this
           pledge wall?
         </p>
       </Dialog>

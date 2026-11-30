@@ -60,6 +60,8 @@ export interface SessionPublic {
   grid_rows: number;
   page_interval_seconds: number;
   spotlight_seconds: number;
+  floating_signatures: boolean;
+  show_showcase_header: boolean;
   fields_config: FieldsConfig;
   created_at: string;
   updated_at: string;
@@ -159,6 +161,8 @@ export const createSessionSchema = z.object({
   grid_rows: z.coerce.number().int().min(1).max(6).optional().default(3),
   page_interval_seconds: z.coerce.number().int().min(4).max(120).optional().default(10),
   spotlight_seconds: z.coerce.number().int().min(2).max(20).optional().default(5),
+  floating_signatures: z.boolean().default(true),
+  show_showcase_header: z.boolean().default(false),
   fields_config: fieldsConfigSchema.optional().default(DEFAULT_FIELDS_CONFIG),
 });
 
@@ -166,7 +170,7 @@ export const updateSessionSchema = z.object({
   title: z.string().trim().min(1, 'Event title is required').max(120).optional(),
   subtitle: z.string().trim().max(160).optional(),
   pledge_statement: z.string().trim().max(320).optional(),
-  logo_data_url: logoDataUrlSchema,
+  logo_data_url: logoDataUrlSchema.optional(),
   seed_color: hexColorSchema.optional(),
   default_theme: z.enum(['light', 'dark']).optional(),
   kiosk_reset_seconds: z.coerce.number().int().min(2).max(60).optional(),
@@ -174,11 +178,13 @@ export const updateSessionSchema = z.object({
   grid_rows: z.coerce.number().int().min(1).max(6).optional(),
   page_interval_seconds: z.coerce.number().int().min(4).max(120).optional(),
   spotlight_seconds: z.coerce.number().int().min(2).max(20).optional(),
+  floating_signatures: z.boolean().optional(),
+  show_showcase_header: z.boolean().optional(),
   fields_config: fieldsConfigSchema.optional(),
 });
 
 export const createPledgeSchema = z.object({
-  name: z.string().trim().min(1, 'Please enter your name').max(100),
+  name: z.string().trim().max(100).optional(),
   organization: z.string().trim().max(120).optional().nullable(),
   email: z.string().trim().max(160).optional().nullable(),
   phone: z.string().trim().max(60).optional().nullable(),
@@ -191,6 +197,6 @@ export const createPledgeSchema = z.object({
 
 export const updatePledgeSchema = z.object({
   is_hidden: z.boolean().optional(),
-  name: z.string().trim().min(1).max(100).optional(),
+  name: z.string().trim().max(100).optional(),
   organization: z.string().trim().max(120).nullable().optional(),
 });

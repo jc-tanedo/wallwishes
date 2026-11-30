@@ -69,6 +69,8 @@ interface SessionRow {
   grid_rows: number;
   page_interval_seconds: number;
   spotlight_seconds: number;
+  floating_signatures: boolean;
+  show_showcase_header: boolean;
   fields_config_json: string;
   created_at: string;
   updated_at: string;
@@ -116,6 +118,8 @@ function mapSessionRow(row: SessionRow): SessionPublic {
     grid_rows: Number(row.grid_rows),
     page_interval_seconds: Number(row.page_interval_seconds),
     spotlight_seconds: Number(row.spotlight_seconds),
+    floating_signatures: row.floating_signatures,
+    show_showcase_header: row.show_showcase_header,
     fields_config: safeParseFieldsConfig(row.fields_config_json),
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -158,6 +162,8 @@ export interface CreateSessionInput {
   grid_rows?: number;
   page_interval_seconds?: number;
   spotlight_seconds?: number;
+  floating_signatures?: boolean;
+  show_showcase_header?: boolean;
   fields_config?: FieldsConfig;
 }
 
@@ -183,8 +189,8 @@ export async function createSession(input: CreateSessionInput): Promise<{
       id, admin_token_hash, title, subtitle, pledge_statement,
       logo_data_url, seed_color, default_theme, kiosk_reset_seconds,
       grid_columns, grid_rows, page_interval_seconds, spotlight_seconds,
-      fields_config_json, created_at, updated_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+      floating_signatures, show_showcase_header, fields_config_json, created_at, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
     [
       sessionId,
       adminTokenHash,
@@ -199,6 +205,8 @@ export async function createSession(input: CreateSessionInput): Promise<{
       input.grid_rows ?? 3,
       input.page_interval_seconds ?? 10,
       input.spotlight_seconds ?? 5,
+      input.floating_signatures ?? true,
+      input.show_showcase_header ?? false,
       JSON.stringify(input.fields_config ?? DEFAULT_FIELDS_CONFIG),
       now,
       now,
@@ -295,6 +303,8 @@ export async function updateSession(
       patch.spotlight_seconds !== undefined
         ? patch.spotlight_seconds
         : existing.spotlight_seconds,
+    floating_signatures: patch.floating_signatures ?? existing.floating_signatures,
+    show_showcase_header: patch.show_showcase_header ?? existing.show_showcase_header,
     fields_config:
       patch.fields_config !== undefined ? patch.fields_config : existing.fields_config,
     updated_at: now,
@@ -313,9 +323,11 @@ export async function updateSession(
       grid_rows = $9,
       page_interval_seconds = $10,
       spotlight_seconds = $11,
-      fields_config_json = $12,
-      updated_at = $13
-    WHERE id = $14`,
+      floating_signatures = $12,
+      show_showcase_header = $13,
+      fields_config_json = $14,
+      updated_at = $15
+    WHERE id = $16`,
     [
       next.title,
       next.subtitle,
@@ -328,6 +340,8 @@ export async function updateSession(
       next.grid_rows,
       next.page_interval_seconds,
       next.spotlight_seconds,
+      next.floating_signatures,
+      next.show_showcase_header,
       JSON.stringify(next.fields_config),
       next.updated_at,
       sessionId,
@@ -370,7 +384,7 @@ export async function getPledge(
 }
 
 export interface CreatePledgeInput {
-  name: string;
+  name?: string;
   organization?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -395,7 +409,7 @@ export async function createPledge(
     [
       id,
       sessionId,
-      input.name.trim(),
+      input.name?.trim() ?? '',
       input.organization?.trim() || null,
       input.email?.trim() || null,
       input.phone?.trim() || null,

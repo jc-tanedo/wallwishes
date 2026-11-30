@@ -12,13 +12,22 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    env_file: .env
     environment:
       PORT: "3000"
-      PGHOST: postgres
+      PGHOST: wallwishes-postgres
       PGPORT: "5432"
-      PGUSER: ${POSTGRES_USER:-wallwishes}
-      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      PGDATABASE: ${POSTGRES_DB:-wallwishes}
+    # Translate the shared .env credentials to the PostgreSQL client variables.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        export PGUSER="$${POSTGRES_USER:?Set POSTGRES_USER in .env}"
+        export PGPASSWORD="$${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+        export PGDATABASE="$${POSTGRES_DB:?Set POSTGRES_DB in .env}"
+        exec "$$@"
+      - --
+    command: ["node", "server.js"]
     networks:
       - default
       # If Traefik runs in its own external Docker network, also attach to it:
@@ -40,10 +49,7 @@ services:
     image: postgres:17-alpine
     container_name: wallwishes-postgres
     restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-wallwishes}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-wallwishes}
+    env_file: .env
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:

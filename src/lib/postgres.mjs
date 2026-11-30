@@ -55,6 +55,9 @@ export async function initializeSchema(pool) {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock(727274)');
     await client.query('CREATE TABLE IF NOT EXISTS sessions (' + SESSIONS_COLUMNS + ')');
+    await client.query(`ALTER TABLE sessions
+      ADD COLUMN IF NOT EXISTS floating_signatures BOOLEAN NOT NULL DEFAULT TRUE,
+      ADD COLUMN IF NOT EXISTS show_showcase_header BOOLEAN NOT NULL DEFAULT FALSE`);
     await client.query('CREATE TABLE IF NOT EXISTS pledges (' + PLEDGES_COLUMNS + ', seq BIGSERIAL)');
     await client.query(
       'CREATE INDEX IF NOT EXISTS idx_pledges_session_order ON pledges(session_id, created_at, seq)'
