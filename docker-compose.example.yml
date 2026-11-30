@@ -6,7 +6,7 @@ services:
       args:
         # Set to your subpath (e.g. /wallwishes) or leave empty ("") for root domain hosting.
         # Note: Do NOT add Traefik StripPrefix middleware when NEXT_PUBLIC_BASE_PATH is set.
-        NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-/wallwishes}
+        NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH-/wallwishes}
     container_name: wallwishes
     restart: unless-stopped
     depends_on:
@@ -27,7 +27,8 @@ services:
       - "traefik.enable=true"
       # Tell Traefik which network to use when the container is attached to several.
       # - "traefik.docker.network=traefik"
-      - "traefik.http.routers.wallwishes.rule=Host(`${WALLWISHES_HOST:-events.example.com}`) && PathPrefix(`${NEXT_PUBLIC_BASE_PATH:-/wallwishes}`)"
+      # Match a literal prefix. An empty prefix matches every path on this host.
+      - 'traefik.http.routers.wallwishes.rule=Host(`${WALLWISHES_HOST:-events.example.com}`) && PathRegexp(`^\Q${NEXT_PUBLIC_BASE_PATH-/wallwishes}\E.*`)'
       - "traefik.http.routers.wallwishes.entrypoints=websecure"
       - "traefik.http.routers.wallwishes.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
       - "traefik.http.services.wallwishes.loadbalancer.server.port=3000"
