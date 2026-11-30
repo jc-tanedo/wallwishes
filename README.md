@@ -178,11 +178,17 @@ cp .env.example .env
 
 Set `POSTGRES_PASSWORD` in `.env` before starting either Docker Compose deployment.
 
+> [!IMPORTANT]
+> **`NEXT_PUBLIC_BASE_PATH` is baked into Next.js routing and client assets at image build time.**
+> Existing installations should update the build argument and router rule in their local `docker-compose.yml` from the example. Rebuild the image with `docker compose up -d --build` whenever changing the base path, using the desired value as shown in the commands.
+
 To host WallWishes at the root of a domain (`https://pledge.yourdomain.com`):
 
 ```bash
 NEXT_PUBLIC_BASE_PATH="" WALLWISHES_HOST=pledge.yourdomain.com docker compose up -d --build
 ```
+
+An explicitly empty `NEXT_PUBLIC_BASE_PATH` serves `/` and all child paths on the dedicated host. Leaving it unset defaults to `/wallwishes`.
 
 PostgreSQL stores data in the Compose-managed `postgres-data` volume.
 
@@ -192,15 +198,10 @@ PostgreSQL stores data in the Compose-managed `postgres-data` volume.
 
 WallWishes is built to run cleanly under a subpath such as `https://events.yourdomain.com/wallwishes` behind **Traefik**.
 
-> [!IMPORTANT]
-> **`NEXT_PUBLIC_BASE_PATH` is baked into Next.js routing and client assets at image build time.**
-> Rebuild the Docker image whenever changing `NEXT_PUBLIC_BASE_PATH`.
-
 1. **Preserve the prefix in Traefik (recommended)**
    - Build with `NEXT_PUBLIC_BASE_PATH=/wallwishes`.
-   - Route with `Host(\`events.yourdomain.com\`) && PathPrefix(\`/wallwishes\`)`.
+   - The Compose example matches requests on `events.yourdomain.com` with the literal `/wallwishes` prefix.
    - **Do not** add a `StripPrefix` middleware — Next.js expects the `/wallwishes` prefix when `basePath` is set.
-   *(If you prefer stripping `/wallwishes` in Traefik with `StripPrefix`, set `NEXT_PUBLIC_BASE_PATH=""` at build time instead; preserving the prefix with `NEXT_PUBLIC_BASE_PATH=/wallwishes` ensures shareable links and QR codes include the subpath cleanly.)*
 
 2. **Keep SSE streams open through Traefik**
    - Do **not** attach response-buffering middlewares to the WallWishes router.
