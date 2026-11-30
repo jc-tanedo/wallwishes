@@ -1,0 +1,28 @@
+services:
+  wallwishes:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Set to your subpath (e.g. /wallwishes) or leave empty ("") for root domain hosting.
+        # Note: Do NOT add Traefik StripPrefix middleware when NEXT_PUBLIC_BASE_PATH is set.
+        NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-/wallwishes}
+    container_name: wallwishes
+    restart: unless-stopped
+    environment:
+      - DATA_DIR=/data
+      - PORT=3000
+    volumes:
+      - ./data:/data
+    # Connect to your existing Traefik external network if applicable:
+    # networks:
+    #   - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.wallwishes.rule=Host(`${WALLWISHES_HOST:-events.example.com}`) && PathPrefix(`${NEXT_PUBLIC_BASE_PATH:-/wallwishes}`)"
+      - "traefik.http.routers.wallwishes.entrypoints=websecure"
+      - "traefik.http.routers.wallwishes.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.services.wallwishes.loadbalancer.server.port=3000"
+      # SSE keep-alive compatibility: avoid response-buffering middlewares on this router,
+      # and ensure your Traefik entrypoint transport respondingTimeouts.readTimeout allows
+      # long-lived Server-Sent Events streams (or set readTimeout: 0).
