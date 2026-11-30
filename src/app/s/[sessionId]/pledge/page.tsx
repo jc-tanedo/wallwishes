@@ -189,11 +189,6 @@ export default function PledgeKioskPage() {
     e.preventDefault();
     if (!session) return;
 
-    if (!name.trim()) {
-      void show('Please enter your name');
-      return;
-    }
-
     if (paths.length === 0) {
       setSigError(true);
       void show('Please draw your signature before submitting');
@@ -358,8 +353,8 @@ export default function PledgeKioskPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <TextField
                 variant="outlined"
-                label="Full Name"
-                required
+                label="Full Name (optional)"
+                maxLength={100}
                 placeholder="Enter your name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -473,7 +468,7 @@ export default function PledgeKioskPage() {
 
               <div className="space-y-1">
                 <h2 className="font-brand text-2xl font-extrabold sm:text-3xl">
-                  Thank you, {submittedPledge.name}!
+                  {submittedPledge.name ? `Thank you, ${submittedPledge.name}!` : 'Thank you!'}
                 </h2>
                 <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
                   Your pledge is now spotlighted and saved on the {session.title} wall.

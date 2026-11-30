@@ -52,8 +52,6 @@ export default function ShowcaseWallPage() {
   const [hudVisible, setHudVisible] = useState(true);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const sessionRef = useRef<SessionPublic | null>(null);
-  sessionRef.current = session;
   const pledgesRef = useRef<PledgeRecord[]>([]);
   pledgesRef.current = pledges;
 
@@ -157,14 +155,7 @@ export default function ShowcaseWallPage() {
         const { pledge } = JSON.parse(ev.data) as { pledge: PledgeRecord };
         if (!pledge || pledge.is_hidden) return;
 
-        setPledges((prev) => {
-          if (prev.some((p) => p.id === pledge.id)) return prev;
-          const next = [...prev, pledge];
-          const s = sessionRef.current;
-          const perPage = Math.max(1, (s?.grid_columns ?? 5) * (s?.grid_rows ?? 3));
-          setCurrentPage(Math.max(0, Math.ceil(next.length / perPage) - 1));
-          return next;
-        });
+        setPledges((prev) => prev.some((p) => p.id === pledge.id) ? prev : [...prev, pledge]);
 
         setSpotlightQueue((q) => [...q, pledge]);
       } catch {
@@ -207,12 +198,6 @@ export default function ShowcaseWallPage() {
       try {
         const { pledge } = JSON.parse(ev.data) as { pledge: PledgeRecord };
         if (!pledge) return;
-        const idx = pledgesRef.current.findIndex((p) => p.id === pledge.id);
-        if (idx !== -1) {
-          const s = sessionRef.current;
-          const perPage = Math.max(1, (s?.grid_columns ?? 5) * (s?.grid_rows ?? 3));
-          setCurrentPage(Math.floor(idx / perPage));
-        }
         setSpotlightQueue((q) => [...q, pledge]);
       } catch {
         // Ignore
@@ -252,22 +237,34 @@ export default function ShowcaseWallPage() {
     };
   }, [sessionId, fetchInitialState, setSeedColor]);
 
-  // Process Spotlight Queue sequentially
+  const cols = Math.max(2, Math.min(8, session?.grid_columns ?? 5));
+  const rows = Math.max(1, Math.min(6, session?.grid_rows ?? 3));
+  const perPage = cols * rows;
+  const spotlightSeconds = session?.spotlight_seconds ?? 5;
+
   useEffect(() => {
     if (activeSpotlight || spotlightQueue.length === 0) return;
 
     const [next, ...rest] = spotlightQueue;
     setSpotlightQueue(rest);
     setActiveSpotlight(next);
+  }, [activeSpotlight, spotlightQueue]);
 
-    const durationMs = (session?.spotlight_seconds ?? 5) * 1000;
+  // Time the active pledge independently of arrivals in the queue.
+  useEffect(() => {
+    if (!activeSpotlight) return;
+
     const timer = setTimeout(() => {
+      const index = pledgesRef.current.findIndex((pledge) => pledge.id === activeSpotlight.id);
+      if (index >= 0) {
+        setCurrentPage(Math.floor(index / perPage));
+        setHighlightedId(activeSpotlight.id);
+      }
       setActiveSpotlight(null);
-      setHighlightedId(next.id);
-    }, durationMs);
+    }, spotlightSeconds * 1000);
 
     return () => clearTimeout(timer);
-  }, [activeSpotlight, spotlightQueue, session?.spotlight_seconds]);
+  }, [activeSpotlight, perPage, spotlightSeconds]);
 
   useEffect(() => {
     if (!highlightedId) return;
@@ -275,9 +272,6 @@ export default function ShowcaseWallPage() {
     return () => clearTimeout(t);
   }, [highlightedId]);
 
-  const cols = Math.max(2, Math.min(8, session?.grid_columns ?? 5));
-  const rows = Math.max(1, Math.min(6, session?.grid_rows ?? 3));
-  const perPage = cols * rows;
   const totalPages = Math.max(1, Math.ceil(pledges.length / perPage));
   const safePage = Math.min(currentPage, totalPages - 1);
 
@@ -338,6 +332,8 @@ export default function ShowcaseWallPage() {
     );
   }
 
+  const { floating_signatures: floatingSignatures, show_showcase_header: showShowcaseHeader } = session;
+
   const headerStyle: React.CSSProperties =
     mode === 'dark'
       ? {
@@ -357,61 +353,62 @@ export default function ShowcaseWallPage() {
       onPointerDown={revealHud}
       className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] select-none"
     >
-      {/* Top Branded Wall Header (Matches Video Architecture) */}
-      <header
-        style={headerStyle}
-        className="relative shrink-0 border-b-4 border-[var(--md-sys-color-tertiary)] px-6 py-4 shadow-md sm:px-10 sm:py-5"
-      >
-        <div className="mx-auto flex max-w-[1920px] items-center justify-between gap-6">
-          <div className="flex min-w-0 items-center gap-4 sm:gap-5">
-            {session.logo_data_url && (
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white/95 p-2 shadow-sm sm:h-16 sm:w-16">
-                <img
-                  src={session.logo_data_url}
-                  alt={session.title}
-                  className="h-full w-full object-contain"
-                />
-              </div>
-            )}
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                <h1 className="truncate font-brand text-2xl font-extrabold tracking-tight sm:text-3xl lg:text-4xl">
-                  {session.title}
-                </h1>
-                {session.subtitle && (
-                  <span className="truncate text-sm font-semibold opacity-85 sm:text-lg">
-                    {session.subtitle}
-                  </span>
+      {showShowcaseHeader && (
+        <header
+          style={headerStyle}
+          className="relative shrink-0 border-b-4 border-[var(--md-sys-color-tertiary)] px-6 py-4 shadow-md sm:px-10 sm:py-5"
+        >
+          <div className="mx-auto flex max-w-[1920px] items-center justify-between gap-6">
+            <div className="flex min-w-0 items-center gap-4 sm:gap-5">
+              {session.logo_data_url && (
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white/95 p-2 shadow-sm sm:h-16 sm:w-16">
+                  <img
+                    src={session.logo_data_url}
+                    alt={session.title}
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <h1 className="truncate font-brand text-2xl font-extrabold tracking-tight sm:text-3xl lg:text-4xl">
+                    {session.title}
+                  </h1>
+                  {session.subtitle && (
+                    <span className="truncate text-sm font-semibold opacity-85 sm:text-lg">
+                      {session.subtitle}
+                    </span>
+                  )}
+                </div>
+                {session.pledge_statement && (
+                  <p className="mt-1 truncate text-xs opacity-90 sm:text-base">
+                    {session.pledge_statement}
+                  </p>
                 )}
               </div>
-              {session.pledge_statement && (
-                <p className="mt-1 truncate text-xs opacity-90 sm:text-base">
-                  {session.pledge_statement}
-                </p>
-              )}
             </div>
-          </div>
 
-          <div className="flex shrink-0 items-center gap-3">
-            <div className="flex items-center gap-2.5 rounded-full bg-black/15 px-4 py-2 backdrop-blur-sm">
-              <span
-                className={[
-                  'h-2.5 w-2.5 rounded-full',
-                  connectionStatus === 'live'
-                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
-                    : 'bg-amber-400 animate-pulse',
-                ].join(' ')}
-              />
-              <span className="font-brand text-base font-bold sm:text-xl">
-                {pledges.length}
-              </span>
-              <span className="text-xs font-medium uppercase tracking-wider opacity-90 sm:text-sm">
-                {pledges.length === 1 ? 'Pledge' : 'Pledges'}
-              </span>
+            <div className="flex shrink-0 items-center gap-3">
+              <div className="flex items-center gap-2.5 rounded-full bg-black/15 px-4 py-2 backdrop-blur-sm">
+                <span
+                  className={[
+                    'h-2.5 w-2.5 rounded-full',
+                    connectionStatus === 'live'
+                      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+                      : 'bg-amber-400 animate-pulse',
+                  ].join(' ')}
+                />
+                <span className="font-brand text-base font-bold sm:text-xl">
+                  {pledges.length}
+                </span>
+                <span className="text-xs font-medium uppercase tracking-wider opacity-90 sm:text-sm">
+                  {pledges.length === 1 ? 'Pledge' : 'Pledges'}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-      </header>
+        </header>
+      )}
 
       {/* Main Signature Grid Wall */}
       <main className="relative flex min-h-0 flex-1 flex-col px-5 py-5 sm:px-10 sm:py-7">
@@ -448,31 +445,40 @@ export default function ShowcaseWallPage() {
                   <div
                     key={pledge.id}
                     className={[
-                      'flex min-h-0 flex-col justify-between rounded-[22px] border p-3 transition-all duration-500 sm:p-4',
-                      'bg-[var(--md-sys-color-surface-container-lowest)]',
-                      isNew
+                      'flex min-h-0 flex-col justify-between p-3 transition-all duration-500 sm:p-4',
+                      floatingSignatures
+                        ? (isNew ? 'scale-[1.04]' : '')
+                        : 'rounded-[22px] border bg-[var(--md-sys-color-surface-container-lowest)]',
+                      !floatingSignatures && (isNew
                         ? 'border-[var(--md-sys-color-primary)] ring-4 ring-[var(--md-sys-color-primary)]/25 shadow-lg'
-                        : 'border-[var(--md-sys-color-outline-variant)]/70 shadow-xs',
-                    ].join(' ')}
+                        : 'border-[var(--md-sys-color-outline-variant)]/70 shadow-xs'),
+                    ].filter(Boolean).join(' ')}
                   >
-                    <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl bg-white p-2 shadow-xs ring-1 ring-black/5">
+                    <div className={[
+                      'flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2',
+                      !floatingSignatures && 'rounded-2xl bg-white shadow-xs ring-1 ring-black/5',
+                    ].filter(Boolean).join(' ')}>
                       <AnimatedSignature
                         strokeData={pledge.signature_strokes}
-                        inkColor="#111827"
+                        inkColor={floatingSignatures ? 'var(--md-sys-color-on-surface)' : '#111827'}
                         className="h-full max-h-full w-full"
                       />
                     </div>
 
-                    <div className="mt-2 shrink-0 pt-1 text-center">
-                      <div className="truncate font-brand text-xs font-bold uppercase tracking-wide text-[var(--md-sys-color-on-surface)] sm:text-sm lg:text-base">
-                        {pledge.name}
+                    {(pledge.name || pledge.organization) && (
+                      <div className="mt-2 shrink-0 pt-1 text-center">
+                        {pledge.name && (
+                          <div className="truncate font-brand text-xs font-bold uppercase tracking-wide text-[var(--md-sys-color-on-surface)] sm:text-sm lg:text-base">
+                            {pledge.name}
+                          </div>
+                        )}
+                        {pledge.organization && (
+                          <div className="truncate text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] sm:text-xs">
+                            {pledge.organization}
+                          </div>
+                        )}
                       </div>
-                      {pledge.organization && (
-                        <div className="truncate text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] sm:text-xs">
-                          {pledge.organization}
-                        </div>
-                      )}
-                    </div>
+                    )}
                   </div>
                 );
               })}
@@ -527,9 +533,10 @@ export default function ShowcaseWallPage() {
       </main>
 
       {/* Spotlight Hero Overlay (Queued Entrance for New Pledges) */}
-      <AnimatePresence>
+      <AnimatePresence mode="wait">
         {activeSpotlight && (
           <motion.div
+            key={activeSpotlight.id}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -541,38 +548,52 @@ export default function ShowcaseWallPage() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: -24 }}
               transition={{ type: 'spring', stiffness: 280, damping: 24 }}
-              className="flex w-full max-w-4xl flex-col items-center gap-6 rounded-[40px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-8 text-center text-[var(--md-sys-color-on-surface)] shadow-2xl sm:p-12"
+              className={[
+                'flex w-full max-w-4xl flex-col items-center gap-6 p-8 text-center sm:p-12',
+                floatingSignatures
+                  ? 'text-white'
+                  : 'rounded-[40px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--md-sys-color-on-surface)] shadow-2xl',
+              ].join(' ')}
             >
-              <div className="inline-flex items-center gap-2 rounded-full bg-[var(--md-sys-color-primary-container)] px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-[var(--md-sys-color-on-primary-container)]">
-                <Sparkles className="h-4 w-4" />
-                <span>New Pledge Spotlight</span>
-              </div>
+              {showShowcaseHeader && (
+                <div className="inline-flex items-center gap-2 rounded-full bg-[var(--md-sys-color-primary-container)] px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-[var(--md-sys-color-on-primary-container)]">
+                  <Sparkles className="h-4 w-4" />
+                  <span>New Pledge Spotlight</span>
+                </div>
+              )}
 
-              <div className="w-full rounded-[28px] bg-white p-6 shadow-inner ring-1 ring-black/10 sm:p-10">
+              <div className={[
+                'w-full p-6 sm:p-10',
+                !floatingSignatures && 'rounded-[28px] bg-white shadow-inner ring-1 ring-black/10',
+              ].filter(Boolean).join(' ')}>
                 <AnimatedSignature
                   key={activeSpotlight.id}
                   strokeData={activeSpotlight.signature_strokes}
                   animate={true}
-                  inkColor="#111827"
+                  inkColor={floatingSignatures ? 'currentColor' : '#111827'}
                   className="mx-auto h-52 w-full sm:h-72"
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <h2 className="font-brand text-3xl font-extrabold uppercase tracking-wide sm:text-5xl">
-                  {activeSpotlight.name}
-                </h2>
-                {activeSpotlight.organization && (
-                  <p className="text-lg font-medium text-[var(--md-sys-color-on-surface-variant)] sm:text-2xl">
-                    {activeSpotlight.organization}
-                  </p>
-                )}
-                {activeSpotlight.message && (
-                  <p className="mx-auto mt-2 max-w-2xl text-sm italic text-[var(--md-sys-color-on-surface-variant)] sm:text-lg">
-                    “{activeSpotlight.message}”
-                  </p>
-                )}
-              </div>
+              {(activeSpotlight.name || activeSpotlight.organization || activeSpotlight.message) && (
+                <div className="space-y-1.5">
+                  {activeSpotlight.name && (
+                    <h2 className="font-brand text-3xl font-extrabold uppercase tracking-wide sm:text-5xl">
+                      {activeSpotlight.name}
+                    </h2>
+                  )}
+                  {activeSpotlight.organization && (
+                    <p className="text-lg font-medium opacity-85 sm:text-2xl">
+                      {activeSpotlight.organization}
+                    </p>
+                  )}
+                  {activeSpotlight.message && (
+                    <p className="mx-auto mt-2 max-w-2xl text-sm italic opacity-85 sm:text-lg">
+                      “{activeSpotlight.message}”
+                    </p>
+                  )}
+                </div>
+              )}
             </motion.div>
           </motion.div>
         )}

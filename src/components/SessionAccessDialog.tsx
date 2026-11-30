@@ -229,17 +229,17 @@ export function SessionAccessDialog({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-1">
-          <Link href={`/s/${session.id}/pledge`}>
+          <Link href={`/s/${session.id}/pledge`} target="_blank" rel="noopener noreferrer">
             <Button type="button" variant="filled" startIcon={<PenTool className="h-4 w-4" />}>
               Open Pledge Kiosk
             </Button>
           </Link>
-          <Link href={`/s/${session.id}/showcase`}>
+          <Link href={`/s/${session.id}/showcase`} target="_blank" rel="noopener noreferrer">
             <Button type="button" variant="tonal" startIcon={<Monitor className="h-4 w-4" />}>
               Open Big Screen
             </Button>
           </Link>
-          <Link href={`/s/${session.id}/admin?token=${encodeURIComponent(adminToken)}`}>
+          <Link href={`/s/${session.id}/admin?token=${encodeURIComponent(adminToken)}`} target="_blank" rel="noopener noreferrer">
             <Button type="button" variant="outlined" startIcon={<Shield className="h-4 w-4" />}>
               Open Admin Console
             </Button>
