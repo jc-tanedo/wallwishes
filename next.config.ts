@@ -9,7 +9,7 @@ const normalizedBasePath =
 const nextConfig: NextConfig = {
   output: 'standalone',
   basePath: normalizedBasePath || undefined,
-  serverExternalPackages: ['@resvg/resvg-js'],
+  serverExternalPackages: ['@resvg/resvg-js', 'pg'],
   images: { unoptimized: true },
 };
 

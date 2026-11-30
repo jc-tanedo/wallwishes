@@ -11,17 +11,17 @@ type RouteContext = { params: Promise<{ sessionId: string }> };
 
 export async function GET(_request: Request, context: RouteContext) {
   const { sessionId } = await context.params;
-  const session = getSession(sessionId);
+  const session = await getSession(sessionId);
   if (!session) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });
   }
-  const counts = getSessionCounts(sessionId);
+  const counts = await getSessionCounts(sessionId);
   return NextResponse.json({ session, counts });
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
   const { sessionId } = await context.params;
-  const auth = requireSessionAndAdmin(sessionId, request);
+  const auth = await requireSessionAndAdmin(sessionId, request);
   if (auth.error) return auth.error;
 
   try {
@@ -37,7 +37,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    const updated = updateSession(sessionId, parsed.data);
+    const updated = await updateSession(sessionId, parsed.data);
     if (!updated) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
@@ -54,10 +54,10 @@ export async function PATCH(request: Request, context: RouteContext) {
 
 export async function DELETE(request: Request, context: RouteContext) {
   const { sessionId } = await context.params;
-  const auth = requireSessionAndAdmin(sessionId, request);
+  const auth = await requireSessionAndAdmin(sessionId, request);
   if (auth.error) return auth.error;
 
-  const deleted = deleteSession(sessionId);
+  const deleted = await deleteSession(sessionId);
   if (!deleted) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });
   }

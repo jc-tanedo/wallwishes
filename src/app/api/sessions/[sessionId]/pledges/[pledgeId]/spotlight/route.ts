@@ -10,10 +10,10 @@ type RouteContext = { params: Promise<{ sessionId: string; pledgeId: string }> }
 
 export async function POST(request: Request, context: RouteContext) {
   const { sessionId, pledgeId } = await context.params;
-  const auth = requireSessionAndAdmin(sessionId, request);
+  const auth = await requireSessionAndAdmin(sessionId, request);
   if (auth.error) return auth.error;
 
-  const pledge = getPledge(sessionId, pledgeId);
+  const pledge = await getPledge(sessionId, pledgeId);
   if (!pledge) {
     return NextResponse.json({ error: 'Pledge not found' }, { status: 404 });
   }

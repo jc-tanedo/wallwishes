@@ -9,16 +9,24 @@ services:
         NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-/wallwishes}
     container_name: wallwishes
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
-      - DATA_DIR=/data
-      - PORT=3000
-    volumes:
-      - ./data:/data
-    # Connect to your existing Traefik external network if applicable:
-    # networks:
-    #   - traefik
+      PORT: "3000"
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-wallwishes}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATABASE: ${POSTGRES_DB:-wallwishes}
+    networks:
+      - default
+      # If Traefik runs in its own external Docker network, also attach to it:
+      # - traefik
     labels:
       - "traefik.enable=true"
+      # Tell Traefik which network to use when the container is attached to several.
+      # - "traefik.docker.network=traefik"
       - "traefik.http.routers.wallwishes.rule=Host(`${WALLWISHES_HOST:-events.example.com}`) && PathPrefix(`${NEXT_PUBLIC_BASE_PATH:-/wallwishes}`)"
       - "traefik.http.routers.wallwishes.entrypoints=websecure"
       - "traefik.http.routers.wallwishes.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
@@ -26,3 +34,32 @@ services:
       # SSE keep-alive compatibility: avoid response-buffering middlewares on this router,
       # and ensure your Traefik entrypoint transport respondingTimeouts.readTimeout allows
       # long-lived Server-Sent Events streams (or set readTimeout: 0).
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: wallwishes-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-wallwishes}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-wallwishes}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Not published to the host by default. Uncomment to connect with psql/pgAdmin:
+    # ports:
+    #   - "127.0.0.1:5432:5432"
+    networks:
+      - default
+
+volumes:
+  postgres-data:
+
+# Uncomment if Traefik lives in an existing external network:
+# networks:
+#   traefik:
+#     external: true

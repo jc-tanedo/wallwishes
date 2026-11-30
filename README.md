@@ -8,7 +8,7 @@ Collect vector handwritten signatures at touchscreen kiosks, spotlight them live
 ![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs)
 ![React 19](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react)
 ![Material 3 Expressive](https://img.shields.io/badge/Design-Material%203%20Expressive-6750A4?style=flat-square)
-![SQLite WAL](https://img.shields.io/badge/Storage-Node%20SQLite%20WAL-003B57?style=flat-square&logo=sqlite)
+![PostgreSQL](https://img.shields.io/badge/Storage-PostgreSQL-4169E1?style=flat-square&logo=postgresql)
 ![Docker + Traefik](https://img.shields.io/badge/Deploy-Docker%20%2B%20Traefik-2496ED?style=flat-square&logo=docker)
 
 <br />
@@ -111,7 +111,7 @@ flowchart LR
   K["Pledge Kiosk<br/>/s/[id]/pledge"] -->|"POST pledge<br/>vector paths"| API["Next.js 16 App Router<br/>API & SSR Routes"]
   S["Big Screen Wall<br/>/s/[id]/showcase"] <-->|"EventSource SSE<br/>live updates"| BUS["In-Process<br/>SSE Event Bus"]
   A["Admin Console<br/>/s/[id]/admin?token=..."] -->|"x-admin-token<br/>moderate & configure"| API
-  API --> DB[("SQLite WAL<br/>node:sqlite")]
+  API --> DB[("PostgreSQL<br/>node-postgres")]
   API --> BUS
   API --> EXP["Export Engine<br/>CSV · XLSX · ZIP · SVG · 4K PNG · PDF"]
 ```
@@ -121,7 +121,7 @@ flowchart LR
 | **Framework** | Next.js 16 (App Router, `standalone`) + React 19 + TypeScript | SSR pages, API routes, SSE streaming, subpath `basePath` |
 | **Design System** | `m3-expressive-react` + Tailwind CSS v4 + `motion` | Dynamic M3 Expressive tokens, spring physics, light/dark modes |
 | **Typography** | `@fontsource/plus-jakarta-sans` + `roboto-fontface` + `@expo-google-fonts/roboto` | Offline-safe browser fonts + bundled `.ttf` fonts for raster exports |
-| **Database** | Node 22 built-in `node:sqlite` (`DatabaseSync`, WAL mode) | Zero-native-build persistent SQLite storage |
+| **Database** | PostgreSQL via `pg` | Pooled connections and persistent storage |
 | **Signatures** | `perfect-freehand` | Velocity/pressure-sensitive calligraphic vector SVG paths |
 | **Real-Time** | Server-Sent Events (`ReadableStream` + 15s heartbeats) | Live showcase spotlights, moderation, and config sync |
 | **Admin & QR** | `@tanstack/react-table` v8 + `qrcode` | Searchable/filterable moderation table + QR PNG & card generation |
@@ -134,7 +134,7 @@ flowchart LR
 
 ### Prerequisites
 
-- **For bare-metal Node.js**: **Node.js >= 22.12** (includes built-in `node:sqlite`) and `npm`.
+- **For bare-metal Node.js**: **Node.js >= 22.13**, `npm`, and a PostgreSQL database.
 - **For containerized hosting**: **Docker** and **Docker Compose** (v2).
 
 ---
@@ -149,21 +149,27 @@ cd wallwishes
 # 2. Install dependencies
 npm install
 
-# 3a. Run in development mode
+# 3. Configure an existing PostgreSQL database
+cp .env.example .env
+# Set DATABASE_URL in .env. Set NEXT_PUBLIC_BASE_PATH to an empty value for local URLs.
+
+# 4a. Run in development mode
 npm run dev
 # App opens at http://localhost:3000
 
-# 3b. Or build & run in production mode
+# 4b. Or build & run in production mode
 npm run build
 cp -r .next/static .next/standalone/.next/static
 cp -r assets .next/standalone/assets
 cp -r public .next/standalone/public
-PORT=3000 HOSTNAME=0.0.0.0 DATA_DIR=./data node .next/standalone/server.js
+PORT=3000 HOSTNAME=0.0.0.0 node --env-file=.env .next/standalone/server.js
 ```
 
 ---
 
 ### Option B: Docker & Docker Compose (Root Domain)
+
+Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` before starting either Docker Compose deployment.
 
 To host WallWishes at the root of a domain (`https://pledge.yourdomain.com`):
 
@@ -171,7 +177,7 @@ To host WallWishes at the root of a domain (`https://pledge.yourdomain.com`):
 NEXT_PUBLIC_BASE_PATH="" WALLWISHES_HOST=pledge.yourdomain.com docker compose up -d --build
 ```
 
-Persistent SQLite data is stored in `./data/wallwishes.sqlite` on the host via the `/data` volume mount.
+PostgreSQL stores data in the Compose-managed `postgres-data` volume.
 
 ---
 
@@ -206,7 +212,7 @@ TRAEFIK_CERTRESOLVER=letsencrypt \
 docker compose up -d --build
 ```
 
-The included [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml) copy `.next/standalone`, `.next/static`, `public`, and `assets/fonts` (Roboto TTFs for server-side PNG/PDF generation) into a slim `node:22-slim` image with `/data` mounted persistently.
+The included [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml) copy `.next/standalone`, `.next/static`, `public`, and `assets/fonts` (Roboto TTFs for server-side PNG/PDF generation) into a slim `node:22-slim` image.
 
 ---
 
@@ -215,13 +221,35 @@ The included [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.ym
 | Variable | Scope | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `NEXT_PUBLIC_BASE_PATH` | Build time | `""` | Subpath prefix (e.g. `/wallwishes`). Leave empty for root domain. |
-| `DATA_DIR` | Runtime | `./data` (`/data` in Docker) | Directory storing `wallwishes.sqlite` (+ `-wal` / `-shm`). |
+| `DATABASE_URL` | Runtime | — | PostgreSQL connection URL for deployments outside Compose. |
+| `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` | Runtime | — | Connection settings used by Compose or by standalone deployments without a URL. |
+| `POSTGRES_USER` | Compose | `wallwishes` | PostgreSQL login initialized when the volume is first created. |
+| `POSTGRES_PASSWORD` | Compose | Required | Password for the PostgreSQL login. |
+| `POSTGRES_DB` | Compose | `wallwishes` | Database initialized when the volume is first created. |
 | `PORT` | Runtime | `3000` | HTTP port listened on by Next.js server. |
 | `HOSTNAME` | Runtime | `0.0.0.0` (in Docker) | Bind interface (`0.0.0.0` required for container networking). |
 | `WALLWISHES_HOST` | Compose | `events.example.com` | Hostname used in Traefik router rule. |
 | `TRAEFIK_CERTRESOLVER` | Compose | `letsencrypt` | Traefik TLS certresolver name. |
 
-**Database Backups**: SQLite runs in WAL mode. Back up cleanly using SQLite's online backup or by copying `wallwishes.sqlite` together with `wallwishes.sqlite-wal` and `wallwishes.sqlite-shm` (or use **Download Full ZIP Bundle** from the Admin Console for a portable archive of every session).
+Back up PostgreSQL with `pg_dump`.
+
+### Import an existing SQLite database
+
+Stop the SQLite-backed app before the import so it cannot accept writes during the cutover. Keep a backup of the SQLite database and any accompanying WAL files. The importer reads the source in place and requires an empty PostgreSQL target.
+
+With Compose, run these commands from the project directory. Replace `./data` with the directory containing your SQLite database if you used a custom data directory.
+
+```bash
+docker compose stop wallwishes
+docker compose build wallwishes
+docker compose run --rm -v "./data:/legacy:ro" wallwishes \
+  node scripts/migrate-sqlite.mjs /legacy/wallwishes.sqlite
+docker compose up -d
+```
+
+For a standalone installation, set the target database connection in `.env` and run `node --env-file=.env scripts/migrate-sqlite.mjs ./data/wallwishes.sqlite` before starting the new app.
+
+The import preserves existing session links, admin tokens, signatures, and pledge order. Check the reported counts and verify an existing session before retiring the SQLite backup.
 
 ---
 
@@ -348,7 +376,7 @@ NEXT_PUBLIC_BASE_PATH=/wallwishes npm run build
 │   ├── components/            # M3 ThemeProvider, SignaturePad, AnimatedSignature, QrCodeCard, Dialogs
 │   └── lib/
 │       ├── api-helpers.ts     # Admin token extraction & verification guard
-│       ├── db.ts              # node:sqlite singleton, WAL schema, typed CRUD helpers
+│       ├── db.ts              # PostgreSQL pool and typed CRUD helpers
 │       ├── events.ts          # In-memory SSE pub/sub bus keyed by sessionId
 │       ├── exports.ts         # CSV, ExcelJS, JSZip, Wall Poster SVG/4K PNG/PDF generators
 │       ├── recent-sessions.ts # Browser localStorage recent session store
@@ -365,13 +393,13 @@ NEXT_PUBLIC_BASE_PATH=/wallwishes npm run build
 - **Tailwind v4 + `m3-expressive-react` CSS Layering**: [src/app/globals.css](src/app/globals.css) declares `@layer theme, base, m3, components, utilities;` and imports `m3-expressive-react/styles.css` into `layer(m3)`. This prevents Tailwind preflight resets from breaking M3 components while allowing Tailwind utility classes (`rounded-[28px]`, flex/grid helpers) to compose cleanly.
 - **Black-on-White Vector Signatures**: [SignaturePad.tsx](src/components/SignaturePad.tsx) maps pointer/stylus coalesced events to an `800×320` coordinate space via `perfect-freehand`. On submit, [signature.ts](src/lib/signature.ts) validates every SVG path command against a strict numeric/command allowlist (`SAFE_SVG_PATH_REGEX`), computes a tightly fitted `viewBox`, and renders `#111827` ink on `#FFFFFF` white across UI cards and exports.
 - **Offline-Safe Raster Exports**: `@resvg/resvg-js` loads the bundled Roboto `.ttf` files from `assets/fonts/` (`loadSystemFonts: false` when bundled fonts are found), so 4K PNG posters, PDF pages, and embedded Excel signature PNGs render reliably inside minimal Linux/Docker containers with no system font dependencies.
-- **Capability Token Auth**: Session creation returns a random 32-char hex `adminToken` once and stores only `sha256(adminToken)` in SQLite. Admin endpoints accept `x-admin-token` headers (or `?token=` for direct browser downloads) and verify via `crypto.timingSafeEqual`.
+- **Capability Token Auth**: Session creation returns a random 32-char hex `adminToken` once and stores only `sha256(adminToken)` in PostgreSQL. Admin endpoints accept `x-admin-token` headers (or `?token=` for direct browser downloads) and verify via `crypto.timingSafeEqual`.
 
 ### REST & SSE API Reference
 
 | Method & Path | Auth | Description |
 | :--- | :--- | :--- |
-| `GET /api/health` | Public | SQLite connectivity check (`{ ok: true }`) |
+| `GET /api/health` | Public | PostgreSQL connectivity check (`{ ok: true, database: "postgres" }`) |
 | `POST /api/sessions` | Public | Create a session (all body fields optional with defaults); returns `{ session, adminToken }` |
 | `GET /api/sessions/[id]` | Public | Fetch public session config & `{ total, visible, hidden }` pledge counts |
 | `PATCH /api/sessions/[id]` | Admin | Update branding, theme, grid, timing, or fields; emits `session:updated` SSE |
@@ -394,7 +422,7 @@ NEXT_PUBLIC_BASE_PATH=/wallwishes npm run build
   Confirm the Docker image was built with `--build-arg NEXT_PUBLIC_BASE_PATH=/your-subpath` AND that your Traefik router does **not** strip that prefix.
 - **Big Screen Showcase shows amber "reconnecting" dot**:
   Verify Traefik (or any upstream proxy/CDN) has response buffering disabled and allows long-lived HTTP connections (`respondingTimeouts.readTimeout: 0` or `> 60s`).
-- **SQLite permission error inside Docker**:
-  Ensure the mounted host `./data` directory is writable by the container user (`node`, UID `1000` in `node:22-slim`).
+- **PostgreSQL authentication error inside Docker**:
+  Check that the Compose credentials match the existing database volume. The PostgreSQL image applies its initialization credentials when it creates the database.
 - **Tablet kiosk accidental scrolling while signing**:
   [SignaturePad.tsx](src/components/SignaturePad.tsx) sets `touch-action: none` and pointer capture on the drawing box; for unattended event kiosks, enable fullscreen mode via the top-right fullscreen icon or browser kiosk mode (`--kiosk`).

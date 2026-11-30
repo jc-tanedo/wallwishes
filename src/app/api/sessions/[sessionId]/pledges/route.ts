@@ -15,22 +15,22 @@ export async function GET(request: Request, context: RouteContext) {
   const includeHidden = url.searchParams.get('includeHidden') === '1';
 
   if (includeHidden) {
-    const auth = requireSessionAndAdmin(sessionId, request, { allowQuery: true });
+    const auth = await requireSessionAndAdmin(sessionId, request, { allowQuery: true });
     if (auth.error) return auth.error;
-    return NextResponse.json({ pledges: listPledges(sessionId, { includeHidden: true }) });
+    return NextResponse.json({ pledges: await listPledges(sessionId, { includeHidden: true }) });
   }
 
-  const session = getSession(sessionId);
+  const session = await getSession(sessionId);
   if (!session) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });
   }
 
-  return NextResponse.json({ pledges: listPledges(sessionId, { includeHidden: false }) });
+  return NextResponse.json({ pledges: await listPledges(sessionId, { includeHidden: false }) });
 }
 
 export async function POST(request: Request, context: RouteContext) {
   const { sessionId } = await context.params;
-  const session = getSession(sessionId);
+  const session = await getSession(sessionId);
   if (!session) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });
   }
@@ -76,7 +76,7 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const pledge = createPledge(sessionId, {
+    const pledge = await createPledge(sessionId, {
       name: data.name,
       organization: fc.organization.enabled ? data.organization : null,
       email: fc.email.enabled ? data.email : null,

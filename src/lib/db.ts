@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { Pool } from 'pg';
+import { createPostgresPool, initializeSchema } from './postgres.mjs';
 import { buildSanitizedSignatureSvg } from './signature';
 import {
   DEFAULT_FIELDS_CONFIG,
@@ -16,69 +15,32 @@ import {
 const ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
 const globalForDb = globalThis as typeof globalThis & {
-  __wallwishesDb?: DatabaseSync;
+  __wallwishesPool?: Promise<Pool>;
 };
 
-function getDbPath(): string {
-  const dataDir = process.env.DATA_DIR
-    ? path.resolve(process.env.DATA_DIR)
-    : path.join(process.cwd(), 'data');
-  fs.mkdirSync(dataDir, { recursive: true });
-  return path.join(dataDir, 'wallwishes.sqlite');
-}
-
-function initSchema(db: DatabaseSync): void {
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
-
-    CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY,
-      admin_token_hash TEXT NOT NULL,
-      title TEXT NOT NULL,
-      subtitle TEXT NOT NULL DEFAULT '',
-      pledge_statement TEXT NOT NULL DEFAULT '',
-      logo_data_url TEXT,
-      seed_color TEXT NOT NULL DEFAULT '#4A3B8C',
-      default_theme TEXT NOT NULL DEFAULT 'light',
-      kiosk_reset_seconds INTEGER NOT NULL DEFAULT 5,
-      grid_columns INTEGER NOT NULL DEFAULT 5,
-      grid_rows INTEGER NOT NULL DEFAULT 3,
-      page_interval_seconds INTEGER NOT NULL DEFAULT 10,
-      spotlight_seconds INTEGER NOT NULL DEFAULT 5,
-      fields_config_json TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS pledges (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      organization TEXT,
-      email TEXT,
-      phone TEXT,
-      message TEXT,
-      signature_svg TEXT NOT NULL,
-      signature_strokes_json TEXT NOT NULL,
-      is_hidden INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_pledges_session_created
-      ON pledges(session_id, created_at ASC);
-  `);
-}
-
-export function getDb(): DatabaseSync {
-  if (!globalForDb.__wallwishesDb) {
-    const db = new DatabaseSync(getDbPath());
-    initSchema(db);
-    globalForDb.__wallwishesDb = db;
+async function connectDb(): Promise<Pool> {
+  const pool = createPostgresPool();
+  try {
+    await initializeSchema(pool);
+    return pool;
+  } catch (error) {
+    await pool.end();
+    throw error;
   }
-  return globalForDb.__wallwishesDb;
+}
+
+function getPool(): Promise<Pool> {
+  globalForDb.__wallwishesPool ??= connectDb().catch((error) => {
+    globalForDb.__wallwishesPool = undefined;
+    throw error;
+  });
+  return globalForDb.__wallwishesPool;
+}
+
+export async function pingDb(): Promise<boolean> {
+  const db = await getPool();
+  const { rows } = await db.query('SELECT 1 AS ok');
+  return rows[0]?.ok === 1;
 }
 
 function hashToken(token: string): string {
@@ -149,11 +111,11 @@ function mapSessionRow(row: SessionRow): SessionPublic {
     logo_data_url: row.logo_data_url,
     seed_color: row.seed_color,
     default_theme: row.default_theme === 'dark' ? 'dark' : 'light',
-    kiosk_reset_seconds: row.kiosk_reset_seconds,
-    grid_columns: row.grid_columns,
-    grid_rows: row.grid_rows,
-    page_interval_seconds: row.page_interval_seconds,
-    spotlight_seconds: row.spotlight_seconds,
+    kiosk_reset_seconds: Number(row.kiosk_reset_seconds),
+    grid_columns: Number(row.grid_columns),
+    grid_rows: Number(row.grid_rows),
+    page_interval_seconds: Number(row.page_interval_seconds),
+    spotlight_seconds: Number(row.spotlight_seconds),
     fields_config: safeParseFieldsConfig(row.fields_config_json),
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -179,7 +141,7 @@ function mapPledgeRow(row: PledgeRow): PledgeRecord {
     message: row.message,
     signature_svg: row.signature_svg,
     signature_strokes: safeParseStrokes(row.signature_strokes_json),
-    is_hidden: row.is_hidden === 1,
+    is_hidden: Number(row.is_hidden) === 1,
     created_at: row.created_at,
   };
 }
@@ -199,79 +161,75 @@ export interface CreateSessionInput {
   fields_config?: FieldsConfig;
 }
 
-export function createSession(input: CreateSessionInput): {
+export async function createSession(input: CreateSessionInput): Promise<{
   session: SessionPublic;
   adminToken: string;
-} {
-  const db = getDb();
+}> {
+  const db = await getPool();
   const now = new Date().toISOString();
 
   let sessionId = generateSessionId();
-  const checkStmt = db.prepare('SELECT id FROM sessions WHERE id = ?');
   for (let i = 0; i < 6; i++) {
-    if (!checkStmt.get(sessionId)) break;
+    const { rows: existing } = await db.query('SELECT id FROM sessions WHERE id = $1', [sessionId]);
+    if (existing.length === 0) break;
     sessionId = generateSessionId();
   }
 
   const adminToken = crypto.randomBytes(16).toString('hex');
   const adminTokenHash = hashToken(adminToken);
 
-  const stmt = db.prepare(`
-    INSERT INTO sessions (
+  await db.query(
+    `INSERT INTO sessions (
       id, admin_token_hash, title, subtitle, pledge_statement,
       logo_data_url, seed_color, default_theme, kiosk_reset_seconds,
       grid_columns, grid_rows, page_interval_seconds, spotlight_seconds,
       fields_config_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  stmt.run(
-    sessionId,
-    adminTokenHash,
-    input.title,
-    input.subtitle ?? '',
-    input.pledge_statement ?? 'Together, we commit to making a lasting positive impact.',
-    input.logo_data_url ?? null,
-    input.seed_color ?? '#4A3B8C',
-    input.default_theme ?? 'light',
-    input.kiosk_reset_seconds ?? 5,
-    input.grid_columns ?? 5,
-    input.grid_rows ?? 3,
-    input.page_interval_seconds ?? 10,
-    input.spotlight_seconds ?? 5,
-    JSON.stringify(input.fields_config ?? DEFAULT_FIELDS_CONFIG),
-    now,
-    now
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+    [
+      sessionId,
+      adminTokenHash,
+      input.title,
+      input.subtitle ?? '',
+      input.pledge_statement ?? 'Every pledge leaves a lasting mark. Sign below to join the wall.',
+      input.logo_data_url ?? null,
+      input.seed_color ?? '#4A3B8C',
+      input.default_theme ?? 'light',
+      input.kiosk_reset_seconds ?? 5,
+      input.grid_columns ?? 5,
+      input.grid_rows ?? 3,
+      input.page_interval_seconds ?? 10,
+      input.spotlight_seconds ?? 5,
+      JSON.stringify(input.fields_config ?? DEFAULT_FIELDS_CONFIG),
+      now,
+      now,
+    ]
   );
 
-  const session = getSession(sessionId);
+  const session = await getSession(sessionId);
   if (!session) {
     throw new Error('Failed to create session');
   }
   return { session, adminToken };
 }
 
-export function getSession(sessionId: string): SessionPublic | null {
-  const db = getDb();
-  const row = db
-    .prepare('SELECT * FROM sessions WHERE id = ?')
-    .get(sessionId) as SessionRow | undefined;
-  return row ? mapSessionRow(row) : null;
+export async function getSession(sessionId: string): Promise<SessionPublic | null> {
+  const db = await getPool();
+  const { rows } = await db.query('SELECT * FROM sessions WHERE id = $1', [sessionId]);
+  return rows[0] ? mapSessionRow(rows[0] as SessionRow) : null;
 }
 
-export function getSessionCounts(sessionId: string): SessionCounts {
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT
+export async function getSessionCounts(sessionId: string): Promise<SessionCounts> {
+  const db = await getPool();
+  const { rows } = await db.query(
+    `SELECT
         COUNT(*) AS total,
         SUM(CASE WHEN is_hidden = 0 THEN 1 ELSE 0 END) AS visible,
         SUM(CASE WHEN is_hidden = 1 THEN 1 ELSE 0 END) AS hidden
        FROM pledges
-       WHERE session_id = ?`
-    )
-    .get(sessionId) as { total: number; visible: number | null; hidden: number | null } | undefined;
-
+       WHERE session_id = $1`,
+    [sessionId]
+  );
+  const row = rows[0];
   return {
     total: Number(row?.total ?? 0),
     visible: Number(row?.visible ?? 0),
@@ -279,23 +237,21 @@ export function getSessionCounts(sessionId: string): SessionCounts {
   };
 }
 
-export function verifyAdminToken(
+export async function verifyAdminToken(
   sessionId: string,
   rawToken: string | null | undefined
-): boolean {
+): Promise<boolean> {
   if (!rawToken || typeof rawToken !== 'string') return false;
   const trimmed = rawToken.trim();
   if (!trimmed) return false;
 
-  const db = getDb();
-  const row = db
-    .prepare('SELECT admin_token_hash FROM sessions WHERE id = ?')
-    .get(sessionId) as { admin_token_hash: string } | undefined;
-
-  if (!row) return false;
+  const db = await getPool();
+  const { rows } = await db.query('SELECT admin_token_hash FROM sessions WHERE id = $1', [sessionId]);
+  const stored = rows[0]?.admin_token_hash;
+  if (typeof stored !== 'string') return false;
 
   const computedBuf = Buffer.from(hashToken(trimmed), 'hex');
-  const storedBuf = Buffer.from(row.admin_token_hash, 'hex');
+  const storedBuf = Buffer.from(stored, 'hex');
   if (computedBuf.length !== storedBuf.length) return false;
 
   return crypto.timingSafeEqual(computedBuf, storedBuf);
@@ -303,14 +259,14 @@ export function verifyAdminToken(
 
 export type UpdateSessionInput = Partial<CreateSessionInput>;
 
-export function updateSession(
+export async function updateSession(
   sessionId: string,
   patch: UpdateSessionInput
-): SessionPublic | null {
-  const existing = getSession(sessionId);
+): Promise<SessionPublic | null> {
+  const existing = await getSession(sessionId);
   if (!existing) return null;
 
-  const db = getDb();
+  const db = await getPool();
   const now = new Date().toISOString();
 
   const next: SessionPublic = {
@@ -344,68 +300,73 @@ export function updateSession(
     updated_at: now,
   };
 
-  db.prepare(`
-    UPDATE sessions SET
-      title = ?,
-      subtitle = ?,
-      pledge_statement = ?,
-      logo_data_url = ?,
-      seed_color = ?,
-      default_theme = ?,
-      kiosk_reset_seconds = ?,
-      grid_columns = ?,
-      grid_rows = ?,
-      page_interval_seconds = ?,
-      spotlight_seconds = ?,
-      fields_config_json = ?,
-      updated_at = ?
-    WHERE id = ?
-  `).run(
-    next.title,
-    next.subtitle,
-    next.pledge_statement,
-    next.logo_data_url,
-    next.seed_color,
-    next.default_theme,
-    next.kiosk_reset_seconds,
-    next.grid_columns,
-    next.grid_rows,
-    next.page_interval_seconds,
-    next.spotlight_seconds,
-    JSON.stringify(next.fields_config),
-    next.updated_at,
-    sessionId
+  await db.query(
+    `UPDATE sessions SET
+      title = $1,
+      subtitle = $2,
+      pledge_statement = $3,
+      logo_data_url = $4,
+      seed_color = $5,
+      default_theme = $6,
+      kiosk_reset_seconds = $7,
+      grid_columns = $8,
+      grid_rows = $9,
+      page_interval_seconds = $10,
+      spotlight_seconds = $11,
+      fields_config_json = $12,
+      updated_at = $13
+    WHERE id = $14`,
+    [
+      next.title,
+      next.subtitle,
+      next.pledge_statement,
+      next.logo_data_url,
+      next.seed_color,
+      next.default_theme,
+      next.kiosk_reset_seconds,
+      next.grid_columns,
+      next.grid_rows,
+      next.page_interval_seconds,
+      next.spotlight_seconds,
+      JSON.stringify(next.fields_config),
+      next.updated_at,
+      sessionId,
+    ]
   );
 
   return next;
 }
 
-export function deleteSession(sessionId: string): boolean {
-  const db = getDb();
-  const result = db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
-  return Number(result.changes) > 0;
+export async function deleteSession(sessionId: string): Promise<boolean> {
+  const db = await getPool();
+  const { rowCount } = await db.query('DELETE FROM sessions WHERE id = $1', [sessionId]);
+  return (rowCount ?? 0) > 0;
 }
 
-export function listPledges(
+export async function listPledges(
   sessionId: string,
   options?: { includeHidden?: boolean }
-): PledgeRecord[] {
-  const db = getDb();
+): Promise<PledgeRecord[]> {
+  const db = await getPool();
   const includeHidden = options?.includeHidden ?? false;
   const sql = includeHidden
-    ? 'SELECT * FROM pledges WHERE session_id = ? ORDER BY created_at ASC, rowid ASC'
-    : 'SELECT * FROM pledges WHERE session_id = ? AND is_hidden = 0 ORDER BY created_at ASC, rowid ASC';
+    ? 'SELECT * FROM pledges WHERE session_id = $1 ORDER BY created_at ASC, seq ASC'
+    : 'SELECT * FROM pledges WHERE session_id = $1 AND is_hidden = 0 ORDER BY created_at ASC, seq ASC';
 
-  const rows = db.prepare(sql).all(sessionId) as unknown as PledgeRow[];
-  return rows.map(mapPledgeRow);
+  const { rows } = await db.query(sql, [sessionId]);
+  return (rows as PledgeRow[]).map(mapPledgeRow);
 }
 
-export function getPledge(sessionId: string, pledgeId: string): PledgeRecord | null {
-  const db = getDb();
-  const row = db
-    .prepare('SELECT * FROM pledges WHERE session_id = ? AND id = ?')
-    .get(sessionId, pledgeId) as PledgeRow | undefined;
-  return row ? mapPledgeRow(row) : null;
+export async function getPledge(
+  sessionId: string,
+  pledgeId: string
+): Promise<PledgeRecord | null> {
+  const db = await getPool();
+  const { rows } = await db.query('SELECT * FROM pledges WHERE session_id = $1 AND id = $2', [
+    sessionId,
+    pledgeId,
+  ]);
+  return rows[0] ? mapPledgeRow(rows[0] as PledgeRow) : null;
 }
 
 export interface CreatePledgeInput {
@@ -417,49 +378,50 @@ export interface CreatePledgeInput {
   paths: string[];
 }
 
-export function createPledge(
+export async function createPledge(
   sessionId: string,
   input: CreatePledgeInput
-): PledgeRecord {
-  const db = getDb();
+): Promise<PledgeRecord> {
+  const db = await getPool();
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const { svg, strokeData } = buildSanitizedSignatureSvg(input.paths, '#111827');
 
-  db.prepare(`
-    INSERT INTO pledges (
+  await db.query(
+    `INSERT INTO pledges (
       id, session_id, name, organization, email, phone, message,
       signature_svg, signature_strokes_json, is_hidden, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-  `).run(
-    id,
-    sessionId,
-    input.name.trim(),
-    input.organization?.trim() || null,
-    input.email?.trim() || null,
-    input.phone?.trim() || null,
-    input.message?.trim() || null,
-    svg,
-    JSON.stringify(strokeData),
-    now
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10)`,
+    [
+      id,
+      sessionId,
+      input.name.trim(),
+      input.organization?.trim() || null,
+      input.email?.trim() || null,
+      input.phone?.trim() || null,
+      input.message?.trim() || null,
+      svg,
+      JSON.stringify(strokeData),
+      now,
+    ]
   );
 
-  const created = getPledge(sessionId, id);
+  const created = await getPledge(sessionId, id);
   if (!created) {
     throw new Error('Failed to create pledge');
   }
   return created;
 }
 
-export function updatePledge(
+export async function updatePledge(
   sessionId: string,
   pledgeId: string,
   patch: { is_hidden?: boolean; name?: string; organization?: string | null }
-): PledgeRecord | null {
-  const existing = getPledge(sessionId, pledgeId);
+): Promise<PledgeRecord | null> {
+  const existing = await getPledge(sessionId, pledgeId);
   if (!existing) return null;
 
-  const db = getDb();
+  const db = await getPool();
   const nextHidden =
     patch.is_hidden !== undefined ? (patch.is_hidden ? 1 : 0) : existing.is_hidden ? 1 : 0;
   const nextName = patch.name !== undefined ? patch.name.trim() : existing.name;
@@ -468,17 +430,19 @@ export function updatePledge(
       ? patch.organization?.trim() || null
       : existing.organization;
 
-  db.prepare(
-    'UPDATE pledges SET is_hidden = ?, name = ?, organization = ? WHERE session_id = ? AND id = ?'
-  ).run(nextHidden, nextName, nextOrg, sessionId, pledgeId);
+  await db.query(
+    'UPDATE pledges SET is_hidden = $1, name = $2, organization = $3 WHERE session_id = $4 AND id = $5',
+    [nextHidden, nextName, nextOrg, sessionId, pledgeId]
+  );
 
   return getPledge(sessionId, pledgeId);
 }
 
-export function deletePledge(sessionId: string, pledgeId: string): boolean {
-  const db = getDb();
-  const result = db
-    .prepare('DELETE FROM pledges WHERE session_id = ? AND id = ?')
-    .run(sessionId, pledgeId);
-  return Number(result.changes) > 0;
+export async function deletePledge(sessionId: string, pledgeId: string): Promise<boolean> {
+  const db = await getPool();
+  const { rowCount } = await db.query('DELETE FROM pledges WHERE session_id = $1 AND id = $2', [
+    sessionId,
+    pledgeId,
+  ]);
+  return (rowCount ?? 0) > 0;
 }

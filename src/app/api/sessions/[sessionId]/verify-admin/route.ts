@@ -16,7 +16,7 @@ export async function POST(request: Request, context: RouteContext) {
     bodyToken = null;
   }
 
-  const auth = requireSessionAndAdmin(sessionId, request, { bodyToken });
+  const auth = await requireSessionAndAdmin(sessionId, request, { bodyToken });
   if (auth.error) return auth.error;
 
   return NextResponse.json({ valid: true, session: auth.session });

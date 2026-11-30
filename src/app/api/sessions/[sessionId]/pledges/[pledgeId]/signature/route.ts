@@ -11,14 +11,14 @@ type RouteContext = { params: Promise<{ sessionId: string; pledgeId: string }> }
 
 export async function GET(request: Request, context: RouteContext) {
   const { sessionId, pledgeId } = await context.params;
-  const pledge = getPledge(sessionId, pledgeId);
+  const pledge = await getPledge(sessionId, pledgeId);
   if (!pledge) {
     return NextResponse.json({ error: 'Pledge not found' }, { status: 404 });
   }
 
   if (pledge.is_hidden) {
     const token = extractAdminToken(request, { allowQuery: true });
-    if (!verifyAdminToken(sessionId, token)) {
+    if (!(await verifyAdminToken(sessionId, token))) {
       return NextResponse.json({ error: 'Pledge is hidden' }, { status: 403 });
     }
   }

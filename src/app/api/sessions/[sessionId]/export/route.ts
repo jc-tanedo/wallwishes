@@ -26,7 +26,7 @@ function sanitizeFilename(title: string): string {
 
 export async function GET(request: Request, context: RouteContext) {
   const { sessionId } = await context.params;
-  const auth = requireSessionAndAdmin(sessionId, request, { allowQuery: true });
+  const auth = await requireSessionAndAdmin(sessionId, request, { allowQuery: true });
   if (auth.error) return auth.error;
 
   const session = auth.session!;
@@ -34,7 +34,7 @@ export async function GET(request: Request, context: RouteContext) {
   const format = url.searchParams.get('format') || 'csv';
   const theme = url.searchParams.get('theme') === 'dark' ? 'dark' : 'light';
 
-  const allPledges = listPledges(sessionId, { includeHidden: true });
+  const allPledges = await listPledges(sessionId, { includeHidden: true });
   const visiblePledges = allPledges.filter((p) => !p.is_hidden);
   const fileBase = `${sanitizeFilename(session.title)}-${session.id}`;
 

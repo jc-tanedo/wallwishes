@@ -9,7 +9,7 @@ type RouteContext = { params: Promise<{ sessionId: string }> };
 
 export async function GET(request: Request, context: RouteContext) {
   const { sessionId } = await context.params;
-  const session = getSession(sessionId);
+  const session = await getSession(sessionId);
   if (!session) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });
   }

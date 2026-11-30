@@ -19,7 +19,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { session, adminToken } = createSession(parsed.data);
+    const { session, adminToken } = await createSession(parsed.data);
     return NextResponse.json({ session, adminToken }, { status: 201 });
   } catch (error) {
     return NextResponse.json(

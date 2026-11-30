@@ -23,16 +23,15 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
-ENV DATA_DIR=/data
-
-RUN mkdir -p /data
 
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/assets ./assets
 
-VOLUME ["/data"]
+COPY --from=builder /app/src/lib/postgres.mjs ./src/lib/postgres.mjs
+COPY --from=builder /app/scripts/migrate-sqlite.mjs ./scripts/migrate-sqlite.mjs
+
 EXPOSE 3000
 
 CMD ["node", "server.js"]

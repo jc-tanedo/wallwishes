@@ -21,12 +21,12 @@ export function extractAdminToken(
   return null;
 }
 
-export function requireSessionAndAdmin(
+export async function requireSessionAndAdmin(
   sessionId: string,
   request: Request,
   options?: { allowQuery?: boolean; bodyToken?: string | null }
 ) {
-  const session = getSession(sessionId);
+  const session = await getSession(sessionId);
   if (!session) {
     return {
       error: NextResponse.json({ error: 'Session not found' }, { status: 404 }),
@@ -35,7 +35,7 @@ export function requireSessionAndAdmin(
   }
 
   const token = extractAdminToken(request, options);
-  if (!verifyAdminToken(sessionId, token)) {
+  if (!(await verifyAdminToken(sessionId, token))) {
     return {
       error: NextResponse.json({ error: 'Invalid or missing admin token' }, { status: 401 }),
       session: null,

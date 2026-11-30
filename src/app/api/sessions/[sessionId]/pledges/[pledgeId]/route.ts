@@ -11,7 +11,7 @@ type RouteContext = { params: Promise<{ sessionId: string; pledgeId: string }> }
 
 export async function PATCH(request: Request, context: RouteContext) {
   const { sessionId, pledgeId } = await context.params;
-  const auth = requireSessionAndAdmin(sessionId, request);
+  const auth = await requireSessionAndAdmin(sessionId, request);
   if (auth.error) return auth.error;
 
   try {
@@ -24,7 +24,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    const updated = updatePledge(sessionId, pledgeId, parsed.data);
+    const updated = await updatePledge(sessionId, pledgeId, parsed.data);
     if (!updated) {
       return NextResponse.json({ error: 'Pledge not found' }, { status: 404 });
     }
@@ -41,10 +41,10 @@ export async function PATCH(request: Request, context: RouteContext) {
 
 export async function DELETE(request: Request, context: RouteContext) {
   const { sessionId, pledgeId } = await context.params;
-  const auth = requireSessionAndAdmin(sessionId, request);
+  const auth = await requireSessionAndAdmin(sessionId, request);
   if (auth.error) return auth.error;
 
-  const deleted = deletePledge(sessionId, pledgeId);
+  const deleted = await deletePledge(sessionId, pledgeId);
   if (!deleted) {
     return NextResponse.json({ error: 'Pledge not found' }, { status: 404 });
   }
