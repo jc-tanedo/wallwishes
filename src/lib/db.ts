@@ -8,6 +8,7 @@ import {
   type PledgeRecord,
   type SessionCounts,
   type SessionPublic,
+  type ShowcaseBackground,
   type SignatureStrokeData,
   type ThemeMode,
 } from './types';
@@ -71,6 +72,7 @@ interface SessionRow {
   spotlight_seconds: number;
   floating_signatures: boolean;
   show_showcase_header: boolean;
+  showcase_background: ShowcaseBackground | null;
   fields_config_json: string;
   created_at: string;
   updated_at: string;
@@ -120,6 +122,7 @@ function mapSessionRow(row: SessionRow): SessionPublic {
     spotlight_seconds: Number(row.spotlight_seconds),
     floating_signatures: row.floating_signatures,
     show_showcase_header: row.show_showcase_header,
+    showcase_background: row.showcase_background,
     fields_config: safeParseFieldsConfig(row.fields_config_json),
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -164,6 +167,7 @@ export interface CreateSessionInput {
   spotlight_seconds?: number;
   floating_signatures?: boolean;
   show_showcase_header?: boolean;
+  showcase_background?: ShowcaseBackground | null;
   fields_config?: FieldsConfig;
 }
 
@@ -189,8 +193,9 @@ export async function createSession(input: CreateSessionInput): Promise<{
       id, admin_token_hash, title, subtitle, pledge_statement,
       logo_data_url, seed_color, default_theme, kiosk_reset_seconds,
       grid_columns, grid_rows, page_interval_seconds, spotlight_seconds,
-      floating_signatures, show_showcase_header, fields_config_json, created_at, updated_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+      floating_signatures, show_showcase_header, showcase_background, fields_config_json,
+      created_at, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
     [
       sessionId,
       adminTokenHash,
@@ -207,6 +212,7 @@ export async function createSession(input: CreateSessionInput): Promise<{
       input.spotlight_seconds ?? 5,
       input.floating_signatures ?? true,
       input.show_showcase_header ?? false,
+      input.showcase_background ?? null,
       JSON.stringify(input.fields_config ?? DEFAULT_FIELDS_CONFIG),
       now,
       now,
@@ -271,84 +277,32 @@ export async function updateSession(
   sessionId: string,
   patch: UpdateSessionInput
 ): Promise<SessionPublic | null> {
-  const existing = await getSession(sessionId);
-  if (!existing) return null;
-
   const db = await getPool();
-  const now = new Date().toISOString();
+  const updates = [
+    ['title', patch.title],
+    ['subtitle', patch.subtitle],
+    ['pledge_statement', patch.pledge_statement],
+    ['logo_data_url', patch.logo_data_url],
+    ['seed_color', patch.seed_color],
+    ['default_theme', patch.default_theme],
+    ['kiosk_reset_seconds', patch.kiosk_reset_seconds],
+    ['grid_columns', patch.grid_columns],
+    ['grid_rows', patch.grid_rows],
+    ['page_interval_seconds', patch.page_interval_seconds],
+    ['spotlight_seconds', patch.spotlight_seconds],
+    ['floating_signatures', patch.floating_signatures],
+    ['show_showcase_header', patch.show_showcase_header],
+    ['showcase_background', patch.showcase_background],
+    ['fields_config_json', JSON.stringify(patch.fields_config)],
+    ['updated_at', new Date().toISOString()],
+  ].filter(([, value]) => value !== undefined);
 
-  const next: SessionPublic = {
-    ...existing,
-    title: patch.title !== undefined ? patch.title : existing.title,
-    subtitle: patch.subtitle !== undefined ? patch.subtitle : existing.subtitle,
-    pledge_statement:
-      patch.pledge_statement !== undefined ? patch.pledge_statement : existing.pledge_statement,
-    logo_data_url:
-      patch.logo_data_url !== undefined ? patch.logo_data_url : existing.logo_data_url,
-    seed_color: patch.seed_color !== undefined ? patch.seed_color : existing.seed_color,
-    default_theme:
-      patch.default_theme !== undefined ? patch.default_theme : existing.default_theme,
-    kiosk_reset_seconds:
-      patch.kiosk_reset_seconds !== undefined
-        ? patch.kiosk_reset_seconds
-        : existing.kiosk_reset_seconds,
-    grid_columns:
-      patch.grid_columns !== undefined ? patch.grid_columns : existing.grid_columns,
-    grid_rows: patch.grid_rows !== undefined ? patch.grid_rows : existing.grid_rows,
-    page_interval_seconds:
-      patch.page_interval_seconds !== undefined
-        ? patch.page_interval_seconds
-        : existing.page_interval_seconds,
-    spotlight_seconds:
-      patch.spotlight_seconds !== undefined
-        ? patch.spotlight_seconds
-        : existing.spotlight_seconds,
-    floating_signatures: patch.floating_signatures ?? existing.floating_signatures,
-    show_showcase_header: patch.show_showcase_header ?? existing.show_showcase_header,
-    fields_config:
-      patch.fields_config !== undefined ? patch.fields_config : existing.fields_config,
-    updated_at: now,
-  };
-
-  await db.query(
-    `UPDATE sessions SET
-      title = $1,
-      subtitle = $2,
-      pledge_statement = $3,
-      logo_data_url = $4,
-      seed_color = $5,
-      default_theme = $6,
-      kiosk_reset_seconds = $7,
-      grid_columns = $8,
-      grid_rows = $9,
-      page_interval_seconds = $10,
-      spotlight_seconds = $11,
-      floating_signatures = $12,
-      show_showcase_header = $13,
-      fields_config_json = $14,
-      updated_at = $15
-    WHERE id = $16`,
-    [
-      next.title,
-      next.subtitle,
-      next.pledge_statement,
-      next.logo_data_url,
-      next.seed_color,
-      next.default_theme,
-      next.kiosk_reset_seconds,
-      next.grid_columns,
-      next.grid_rows,
-      next.page_interval_seconds,
-      next.spotlight_seconds,
-      next.floating_signatures,
-      next.show_showcase_header,
-      JSON.stringify(next.fields_config),
-      next.updated_at,
-      sessionId,
-    ]
+  const assignments = updates.map(([column], index) => column + ' = $' + (index + 2));
+  const { rows } = await db.query<SessionRow>(
+    'UPDATE sessions SET ' + assignments.join(', ') + ' WHERE id = $1 RETURNING *',
+    [sessionId, ...updates.map(([, value]) => value)]
   );
-
-  return next;
+  return rows[0] ? mapSessionRow(rows[0]) : null;
 }
 
 export async function deleteSession(sessionId: string): Promise<boolean> {

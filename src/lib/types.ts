@@ -62,6 +62,7 @@ export interface SessionPublic {
   spotlight_seconds: number;
   floating_signatures: boolean;
   show_showcase_header: boolean;
+  showcase_background: ShowcaseBackground | null;
   fields_config: FieldsConfig;
   created_at: string;
   updated_at: string;
@@ -120,20 +121,40 @@ const hexColorSchema = z
   .trim()
   .regex(/^#[0-9a-fA-F]{6}$/, 'Seed color must be a 6-digit hex color like #4A3B8C');
 
+function imageDataUrlSchema(label: string) {
+  return z.string()
+    .max(2_800_000, label + ' image must be under 2 MB')
+    .regex(
+      /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/,
+      label + ' must be a valid PNG, JPEG, or WebP image'
+    );
+}
+
 export const logoDataUrlSchema = z
-  .union([
-    z.literal(''),
-    z.null(),
-    z
-      .string()
-      .max(2_800_000, 'Logo image must be under 2 MB')
-      .regex(
-        /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/,
-        'Logo must be a valid PNG, JPEG, or WebP image'
-      ),
-  ])
+  .union([z.literal(''), z.null(), imageDataUrlSchema('Logo')])
   .optional()
   .transform((val) => (val === '' || val === undefined ? null : val));
+
+export const DEFAULT_SHOWCASE_BACKGROUND = {
+  opacity: 35,
+  x: 0,
+  y: 0,
+  rotation: 0,
+  scale: 100,
+  fit: 'cover',
+} as const;
+
+export const showcaseBackgroundSchema = z.object({
+  image_data_url: imageDataUrlSchema('Background'),
+  opacity: z.number().min(0).max(100).default(DEFAULT_SHOWCASE_BACKGROUND.opacity),
+  x: z.number().min(-100).max(100).default(DEFAULT_SHOWCASE_BACKGROUND.x),
+  y: z.number().min(-100).max(100).default(DEFAULT_SHOWCASE_BACKGROUND.y),
+  rotation: z.number().min(-180).max(180).default(DEFAULT_SHOWCASE_BACKGROUND.rotation),
+  scale: z.number().min(25).max(300).default(DEFAULT_SHOWCASE_BACKGROUND.scale),
+  fit: z.enum(['cover', 'contain']).default(DEFAULT_SHOWCASE_BACKGROUND.fit),
+});
+
+export type ShowcaseBackground = z.infer<typeof showcaseBackgroundSchema>;
 
 export const createSessionSchema = z.object({
   title: z
@@ -163,6 +184,7 @@ export const createSessionSchema = z.object({
   spotlight_seconds: z.coerce.number().int().min(2).max(20).optional().default(5),
   floating_signatures: z.boolean().default(true),
   show_showcase_header: z.boolean().default(false),
+  showcase_background: showcaseBackgroundSchema.nullable().optional(),
   fields_config: fieldsConfigSchema.optional().default(DEFAULT_FIELDS_CONFIG),
 });
 
@@ -180,6 +202,7 @@ export const updateSessionSchema = z.object({
   spotlight_seconds: z.coerce.number().int().min(2).max(20).optional(),
   floating_signatures: z.boolean().optional(),
   show_showcase_header: z.boolean().optional(),
+  showcase_background: showcaseBackgroundSchema.nullable().optional(),
   fields_config: fieldsConfigSchema.optional(),
 });
 

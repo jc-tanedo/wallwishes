@@ -20,6 +20,7 @@ import QRCode from 'qrcode';
 import { AnimatedSignature } from '@/components/AnimatedSignature';
 import { useAppTheme } from '@/components/AppThemeProvider';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { ShowcaseBackgroundLayer } from '@/components/ShowcaseBackgroundLayer';
 import { saveRecentSession } from '@/lib/recent-sessions';
 import type { PledgeRecord, SessionPublic } from '@/lib/types';
 import { buildPublicUrl, withBasePath } from '@/lib/url';
@@ -413,6 +414,7 @@ export default function ShowcaseWallPage() {
       onPointerDown={revealHud}
       className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] select-none"
     >
+      <ShowcaseBackgroundLayer background={session.showcase_background} />
       {showShowcaseHeader && (
         <header
           style={headerStyle}
