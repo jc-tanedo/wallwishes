@@ -395,19 +395,6 @@ export default function ShowcaseWallPage() {
 
   const { floating_signatures: floatingSignatures, show_showcase_header: showShowcaseHeader } = session;
 
-  const headerStyle: React.CSSProperties =
-    mode === 'dark'
-      ? {
-          background:
-            'linear-gradient(95deg, var(--md-sys-color-primary-container) 0%, var(--md-sys-color-secondary-container) 100%)',
-          color: 'var(--md-sys-color-on-primary-container)',
-        }
-      : {
-          background:
-            'linear-gradient(95deg, var(--md-sys-color-primary) 0%, var(--md-sys-color-secondary) 100%)',
-          color: 'var(--md-sys-color-on-primary)',
-        };
-
   return (
     <div
       onMouseMove={revealHud}
@@ -417,8 +404,7 @@ export default function ShowcaseWallPage() {
       <ShowcaseBackgroundLayer background={session.showcase_background} />
       {showShowcaseHeader && (
         <header
-          style={headerStyle}
-          className="relative shrink-0 border-b-4 border-[var(--md-sys-color-tertiary)] px-6 py-4 shadow-md sm:px-10 sm:py-5"
+          className="showcase-header-colors relative shrink-0 border-b-4 border-[var(--md-sys-color-tertiary)] px-6 py-4 shadow-md sm:px-10 sm:py-5"
         >
           <div className="mx-auto flex max-w-[1920px] items-center justify-between gap-6">
             <div className="flex min-w-0 items-center gap-4 sm:gap-5">

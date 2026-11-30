@@ -1,7 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
-import { Button, Card, generateColorScheme, schemeToCssVars } from 'm3-expressive-react';
+import { Button, Card } from 'm3-expressive-react';
 import { Save } from 'lucide-react';
 import { DEFAULT_SHOWCASE_BACKGROUND, type PledgeRecord, type SessionPublic, type ShowcaseBackground } from '@/lib/types';
 import { AnimatedSignature } from './AnimatedSignature';
@@ -28,14 +27,6 @@ interface ShowcaseBackgroundEditorProps {
 export function ShowcaseBackgroundEditor({
   session, pledges, background, onChange, onSave, saving,
 }: ShowcaseBackgroundEditorProps) {
-  const previewTheme = useMemo(
-    () => schemeToCssVars(generateColorScheme({
-      seedColor: session.seed_color,
-      mode: session.default_theme,
-      variant: 'expressive',
-    })),
-    [session.seed_color, session.default_theme]
-  );
   const previewPledges = pledges.filter((pledge) => !pledge.is_hidden).slice(0, 6);
 
   return (
@@ -114,12 +105,11 @@ export function ShowcaseBackgroundEditor({
       <Card variant="outlined" className="flex flex-col gap-3 rounded-[24px] p-5">
         <h2 className="font-brand text-lg font-bold">Wall preview <span className="text-xs font-normal">16:9</span></h2>
         <div
-          style={previewTheme}
           className="relative flex aspect-video flex-col overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)]"
         >
           <ShowcaseBackgroundLayer background={background} />
           {session.show_showcase_header && (
-            <div className="relative flex items-center gap-2 bg-[var(--md-sys-color-primary)] px-3 py-2 text-[var(--md-sys-color-on-primary)]">
+            <div className="showcase-header-colors relative flex items-center gap-2 px-3 py-2">
               {session.logo_data_url && <img src={session.logo_data_url} alt="" className="h-6 w-6 object-contain" />}
               <span className="truncate text-sm font-bold">{session.title}</span>
             </div>
@@ -130,11 +120,16 @@ export function ShowcaseBackgroundEditor({
                 'flex min-h-0 flex-col items-center justify-center p-2',
                 !session.floating_signatures && 'rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)]',
               ].filter(Boolean).join(' ')}>
-                <AnimatedSignature
-                  strokeData={pledge.signature_strokes}
-                  inkColor="var(--md-sys-color-on-surface)"
-                  className="min-h-0 w-full flex-1"
-                />
+                <div className={[
+                  'flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden',
+                  !session.floating_signatures && 'rounded-lg bg-white',
+                ].filter(Boolean).join(' ')}>
+                  <AnimatedSignature
+                    strokeData={pledge.signature_strokes}
+                    inkColor={session.floating_signatures ? 'var(--md-sys-color-on-surface)' : '#111827'}
+                    className="h-full w-full"
+                  />
+                </div>
                 {pledge.name && <span className="w-full truncate text-center text-xs">{pledge.name}</span>}
               </div>
             ))}
