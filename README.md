@@ -319,7 +319,7 @@ Open `/s/[sessionId]/admin?token=<adminToken>` (or scan the Private Admin QR).
   - Flip the **Live on Wall** switch to hide/unhide a drawing on the big screen immediately (even mid-spotlight).
   - Click **✨** to replay any pledge's **Spotlight** on the big screen, **⬇** to download that pledge's black-on-white SVG, or **🗑** to delete.
 - **Wall Settings Tab**:
-  - Edit Title, Subtitle, Pledge Statement, Logo, M3 Seed Color, Default Theme, Wall Grid (`2–8` columns × `1–6` rows), Page Cycle Interval, Spotlight Duration, Kiosk Auto-Reset Delay, and Intake Fields (Enabled, Required, Custom Labels). Saving pushes updates live to all connected Kiosk and Showcase screens.
+  - Edit Title, Subtitle, Pledge Statement, Logo, M3 Seed Color, Default Theme, Wall Grid (a maximum of `2–8` columns and `1–6` rows), Page Cycle Interval, Spotlight Duration, Kiosk Auto-Reset Delay, and Intake Fields (Enabled, Required, Custom Labels). Saving pushes updates live to all connected Kiosk and Showcase screens. The showcase starts at two columns, adds columns as pledges fill the grid, and starts a new page once the maximum is reached.
 
 <div align="center">
   <img src="docs/media/admin-pledges.png" alt="Admin Console Pledges and Moderation table" width="840" />
