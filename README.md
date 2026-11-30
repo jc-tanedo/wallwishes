@@ -169,7 +169,14 @@ PORT=3000 HOSTNAME=0.0.0.0 node --env-file=.env .next/standalone/server.js
 
 ### Option B: Docker & Docker Compose (Root Domain)
 
-Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` before starting either Docker Compose deployment.
+Create your local Compose and environment files on a fresh checkout. If you already have a customized `docker-compose.yml`, keep it and review the example for updates.
+
+```bash
+cp docker-compose.example.yml docker-compose.yml
+cp .env.example .env
+```
+
+Set `POSTGRES_PASSWORD` in `.env` before starting either Docker Compose deployment.
 
 To host WallWishes at the root of a domain (`https://pledge.yourdomain.com`):
 
@@ -212,7 +219,7 @@ TRAEFIK_CERTRESOLVER=letsencrypt \
 docker compose up -d --build
 ```
 
-The included [Dockerfile](Dockerfile) and [docker-compose.yml](docker-compose.yml) copy `.next/standalone`, `.next/static`, `public`, and `assets/fonts` (Roboto TTFs for server-side PNG/PDF generation) into a slim `node:22-slim` image.
+The included [Dockerfile](Dockerfile) and [Compose example](docker-compose.example.yml) copy `.next/standalone`, `.next/static`, `public`, and `assets/fonts` (Roboto TTFs for server-side PNG/PDF generation) into a slim `node:22-slim` image.
 
 ---
 
@@ -384,7 +391,7 @@ NEXT_PUBLIC_BASE_PATH=/wallwishes npm run build
 │       ├── types.ts           # Shared TypeScript interfaces & Zod schemas
 │       └── url.ts             # Subpath-safe withBasePath(), buildPublicUrl(), parseSessionInput()
 ├── Dockerfile                 # Multi-stage node:22-slim standalone image
-└── docker-compose.yml         # Ready-to-run Compose + Traefik subpath labels
+└── docker-compose.example.yml # Compose template with Traefik subpath labels
 ```
 
 ### Engineering & Design Notes
