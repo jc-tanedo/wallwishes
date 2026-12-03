@@ -6,12 +6,16 @@ import {
   DEFAULT_FIELDS_CONFIG,
   type FieldsConfig,
   type PledgeRecord,
+  type SessionBackup,
   type SessionCounts,
   type SessionPublic,
+  type SessionSummary,
   type ShowcaseBackground,
   type SignatureStrokeData,
   type ThemeMode,
 } from './types';
+
+type Database = Pick<Pool, 'query'>;
 
 const ID_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
@@ -72,10 +76,12 @@ interface SessionRow {
   spotlight_seconds: number;
   floating_signatures: boolean;
   show_showcase_header: boolean;
+  show_pledge_names: boolean;
   showcase_background: ShowcaseBackground | null;
   fields_config_json: string;
   created_at: string;
   updated_at: string;
+  archived_at: string | null;
 }
 
 interface PledgeRow {
@@ -122,10 +128,12 @@ function mapSessionRow(row: SessionRow): SessionPublic {
     spotlight_seconds: Number(row.spotlight_seconds),
     floating_signatures: row.floating_signatures,
     show_showcase_header: row.show_showcase_header,
+    show_pledge_names: row.show_pledge_names,
     showcase_background: row.showcase_background,
     fields_config: safeParseFieldsConfig(row.fields_config_json),
     created_at: row.created_at,
     updated_at: row.updated_at,
+    archived_at: row.archived_at,
   };
 }
 
@@ -167,15 +175,16 @@ export interface CreateSessionInput {
   spotlight_seconds?: number;
   floating_signatures?: boolean;
   show_showcase_header?: boolean;
+  show_pledge_names?: boolean;
   showcase_background?: ShowcaseBackground | null;
   fields_config?: FieldsConfig;
 }
 
-export async function createSession(input: CreateSessionInput): Promise<{
-  session: SessionPublic;
-  adminToken: string;
-}> {
-  const db = await getPool();
+export async function createSession(input: CreateSessionInput) {
+  return insertSession(await getPool(), input);
+}
+
+async function insertSession(db: Database, input: CreateSessionInput) {
   const now = new Date().toISOString();
 
   let sessionId = generateSessionId();
@@ -188,14 +197,14 @@ export async function createSession(input: CreateSessionInput): Promise<{
   const adminToken = crypto.randomBytes(16).toString('hex');
   const adminTokenHash = hashToken(adminToken);
 
-  await db.query(
+  const { rows } = await db.query<SessionRow>(
     `INSERT INTO sessions (
       id, admin_token_hash, title, subtitle, pledge_statement,
       logo_data_url, seed_color, default_theme, kiosk_reset_seconds,
       grid_columns, grid_rows, page_interval_seconds, spotlight_seconds,
-      floating_signatures, show_showcase_header, showcase_background, fields_config_json,
+      floating_signatures, show_showcase_header, show_pledge_names, showcase_background, fields_config_json,
       created_at, updated_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING *`,
     [
       sessionId,
       adminTokenHash,
@@ -212,6 +221,7 @@ export async function createSession(input: CreateSessionInput): Promise<{
       input.spotlight_seconds ?? 5,
       input.floating_signatures ?? true,
       input.show_showcase_header ?? false,
+      input.show_pledge_names ?? true,
       input.showcase_background ?? null,
       JSON.stringify(input.fields_config ?? DEFAULT_FIELDS_CONFIG),
       now,
@@ -219,11 +229,7 @@ export async function createSession(input: CreateSessionInput): Promise<{
     ]
   );
 
-  const session = await getSession(sessionId);
-  if (!session) {
-    throw new Error('Failed to create session');
-  }
-  return { session, adminToken };
+  return { session: mapSessionRow(rows[0]), adminToken };
 }
 
 export async function getSession(sessionId: string): Promise<SessionPublic | null> {
@@ -271,13 +277,14 @@ export async function verifyAdminToken(
   return crypto.timingSafeEqual(computedBuf, storedBuf);
 }
 
-export type UpdateSessionInput = Partial<CreateSessionInput>;
+export type UpdateSessionInput = Partial<CreateSessionInput> & { archived?: boolean };
 
 export async function updateSession(
   sessionId: string,
   patch: UpdateSessionInput
 ): Promise<SessionPublic | null> {
   const db = await getPool();
+  const now = new Date().toISOString();
   const updates = [
     ['title', patch.title],
     ['subtitle', patch.subtitle],
@@ -292,9 +299,11 @@ export async function updateSession(
     ['spotlight_seconds', patch.spotlight_seconds],
     ['floating_signatures', patch.floating_signatures],
     ['show_showcase_header', patch.show_showcase_header],
+    ['show_pledge_names', patch.show_pledge_names],
     ['showcase_background', patch.showcase_background],
     ['fields_config_json', JSON.stringify(patch.fields_config)],
-    ['updated_at', new Date().toISOString()],
+    ['archived_at', patch.archived === undefined ? undefined : patch.archived ? now : null],
+    ['updated_at', now],
   ].filter(([, value]) => value !== undefined);
 
   const assignments = updates.map(([column], index) => column + ' = $' + (index + 2));
@@ -346,20 +355,28 @@ export interface CreatePledgeInput {
   paths: string[];
 }
 
-export async function createPledge(
+export async function createPledge(sessionId: string, input: CreatePledgeInput) {
+  return insertPledge(await getPool(), sessionId, input);
+}
+
+async function insertPledge(
+  db: Database,
   sessionId: string,
-  input: CreatePledgeInput
-): Promise<PledgeRecord> {
-  const db = await getPool();
+  input: CreatePledgeInput,
+  metadata?: { created_at: string; is_hidden: boolean }
+): Promise<PledgeRecord | null> {
   const id = crypto.randomUUID();
-  const now = new Date().toISOString();
+  const createdAt = metadata?.created_at ?? new Date().toISOString();
   const { svg, strokeData } = buildSanitizedSignatureSvg(input.paths, '#111827');
 
-  await db.query(
+  const { rows } = await db.query<PledgeRow>(
     `INSERT INTO pledges (
       id, session_id, name, organization, email, phone, message,
       signature_svg, signature_strokes_json, is_hidden, created_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10)`,
+    )
+    SELECT $1, id, $3, $4, $5, $6, $7, $8, $9, $10, $11
+      FROM sessions WHERE id = $2 AND archived_at IS NULL FOR SHARE
+    RETURNING *`,
     [
       id,
       sessionId,
@@ -370,15 +387,12 @@ export async function createPledge(
       input.message?.trim() || null,
       svg,
       JSON.stringify(strokeData),
-      now,
+      metadata?.is_hidden ? 1 : 0,
+      createdAt,
     ]
   );
 
-  const created = await getPledge(sessionId, id);
-  if (!created) {
-    throw new Error('Failed to create pledge');
-  }
-  return created;
+  return rows[0] ? mapPledgeRow(rows[0]) : null;
 }
 
 export async function updatePledge(
@@ -413,4 +427,71 @@ export async function deletePledge(sessionId: string, pledgeId: string): Promise
     pledgeId,
   ]);
   return (rowCount ?? 0) > 0;
+}
+
+export async function listManagedSessions(): Promise<SessionSummary[]> {
+  const db = await getPool();
+  const { rows } = await db.query<Omit<SessionSummary, 'pledge_count'> & { pledge_count: string }>(
+    `SELECT sessions.id, sessions.title, sessions.created_at, sessions.archived_at,
+             COUNT(pledges.id) AS pledge_count
+        FROM sessions LEFT JOIN pledges ON pledges.session_id = sessions.id
+       GROUP BY sessions.id
+       ORDER BY sessions.created_at DESC, sessions.id`
+  );
+  return rows.map((row) => ({ ...row, pledge_count: Number(row.pledge_count) }));
+}
+
+export async function exportSessionBackup(sessionId: string) {
+  const db = await getPool();
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const { rows: [session] } = await client.query<SessionRow>('SELECT * FROM sessions WHERE id = $1', [sessionId]);
+    const { rows } = await client.query<PledgeRow>(
+      'SELECT * FROM pledges WHERE session_id = $1 ORDER BY created_at, seq',
+      [sessionId]
+    );
+    await client.query('COMMIT');
+    if (!session) return null;
+
+    return {
+      format: 'wallwishes-session',
+      version: 1,
+      session: mapSessionRow(session),
+      pledges: rows.map((row) => ({
+        name: row.name,
+        organization: row.organization,
+        email: row.email,
+        phone: row.phone,
+        message: row.message,
+        paths: safeParseStrokes(row.signature_strokes_json).paths,
+        is_hidden: row.is_hidden === 1,
+        created_at: row.created_at,
+      })),
+    } satisfies SessionBackup;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function importSessionBackup(backup: SessionBackup) {
+  const db = await getPool();
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const created = await insertSession(client, backup.session);
+    for (const pledge of backup.pledges) {
+      await insertPledge(client, created.session.id, pledge, pledge);
+    }
+    await client.query('COMMIT');
+    return created;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }

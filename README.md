@@ -151,7 +151,8 @@ npm install
 
 # 3. Configure an existing PostgreSQL database
 cp .env.example .env
-# Set DATABASE_URL in .env. Set NEXT_PUBLIC_BASE_PATH to an empty value for local URLs.
+# Set DATABASE_URL and WALLWISHES_DASHBOARD_PASSWORD in .env.
+# Set NEXT_PUBLIC_BASE_PATH to an empty value for local URLs.
 
 # 4a. Run in development mode
 npm run dev
@@ -176,7 +177,7 @@ cp docker-compose.example.yml docker-compose.yml
 cp .env.example .env
 ```
 
-Set `POSTGRES_PASSWORD` in `.env` before starting either Docker Compose deployment.
+Set `POSTGRES_PASSWORD` and `WALLWISHES_DASHBOARD_PASSWORD` in `.env` before starting either Docker Compose deployment.
 
 > [!IMPORTANT]
 > **`NEXT_PUBLIC_BASE_PATH` is baked into Next.js routing and client assets at image build time.**
@@ -233,11 +234,17 @@ The included [Dockerfile](Dockerfile) and [Compose example](docker-compose.examp
 | `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` | Runtime | — | Connection settings used by Compose or by standalone deployments without a URL. |
 | `POSTGRES_USER` | Compose | `wallwishes` | PostgreSQL login initialized when the volume is first created. |
 | `POSTGRES_PASSWORD` | Compose | Required | Password for the PostgreSQL login. |
+| `WALLWISHES_DASHBOARD_PASSWORD` | Runtime | Unset | Organizer password for opening the launcher and creating sessions. |
+| `WALLWISHES_SUPER_ADMIN_PASSWORD` | Runtime | Unset | Optional, distinct password that also unlocks the **Sessions** tab for listing, archiving, unarchiving, backing up, and restoring sessions. |
 | `POSTGRES_DB` | Compose | `wallwishes` | Database initialized when the volume is first created. |
 | `PORT` | Runtime | `3000` | HTTP port listened on by Next.js server. |
 | `HOSTNAME` | Runtime | `0.0.0.0` (in Docker) | Bind interface (`0.0.0.0` required for container networking). |
 | `WALLWISHES_HOST` | Compose | `events.example.com` | Hostname used in Traefik router rule. |
 | `TRAEFIK_CERTRESOLVER` | Compose | `letsencrypt` | Traefik TLS certresolver name. |
+
+Set the passwords in `.env` and sign in over HTTPS with the username `wallwishes`. Use the organizer password for the launcher or the super-admin password for the launcher and **Sessions** tab. If both are blank, the launcher and session creation are disabled. The kiosk and showcase stay public, and each session’s Admin Console uses its own token.
+
+After changing either password in a Compose deployment, apply it with `docker compose up -d --force-recreate wallwishes`. If your browser has cached the organizer login, use a private window to sign in as super admin.
 
 Back up PostgreSQL with `pg_dump`.
 
@@ -309,6 +316,12 @@ Open `/s/[sessionId]/showcase` on the venue projector, LED wall, or large monito
 
 ---
 
+### Super-admin session management
+
+Sign in to the launcher as `wallwishes` using `WALLWISHES_SUPER_ADMIN_PASSWORD` to open the **Sessions** tab. If your browser already uses the organizer password, open a private window to sign in separately.
+
+The **Sessions** tab lists active and archived sessions with pledge counts. It can archive or unarchive any session. **Export backup** downloads a JSON file with the session settings and all pledges, including hidden ones and their contact details. Keep these files private. **Load backup** creates a new active session with fresh links and an admin token.
+
 ### 4. Live Moderation & Wall Settings
 
 Open `/s/[sessionId]/admin?token=<adminToken>` (or scan the Private Admin QR).
@@ -319,6 +332,8 @@ Open `/s/[sessionId]/admin?token=<adminToken>` (or scan the Private Admin QR).
   - Flip the **Live on Wall** switch to hide/unhide a drawing on the big screen immediately (even mid-spotlight).
   - Click **✨** to replay any pledge's **Spotlight** on the big screen, **⬇** to download that pledge's black-on-white SVG, or **🗑** to delete.
 - **Wall Settings Tab**:
+  - Use **Archive Session** to close the kiosk to new pledges, or **Unarchive Session** to reopen it. The showcase stays available.
+  - **Show pledge names** controls whether names appear in the showcase grid and spotlight. Names are shown by default.
   - Edit Title, Subtitle, Pledge Statement, Logo, M3 Seed Color, Default Theme, Wall Grid (a maximum of `2–8` columns and `1–6` rows), Page Cycle Interval, Spotlight Duration, Kiosk Auto-Reset Delay, and Intake Fields (Enabled, Required, Custom Labels). Saving pushes updates live to all connected Kiosk and Showcase screens. The showcase starts at two columns, adds columns as pledges fill the grid, and starts a new page once the maximum is reached.
 
 <div align="center">
