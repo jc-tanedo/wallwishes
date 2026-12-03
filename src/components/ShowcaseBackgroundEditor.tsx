@@ -130,7 +130,7 @@ export function ShowcaseBackgroundEditor({
                     className="h-full w-full"
                   />
                 </div>
-                {pledge.name && <span className="w-full truncate text-center text-xs">{pledge.name}</span>}
+                {session.show_pledge_names && pledge.name && <span className="w-full truncate text-center text-xs">{pledge.name}</span>}
               </div>
             ))}
           </div>

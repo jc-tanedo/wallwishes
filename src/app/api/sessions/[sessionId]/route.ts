@@ -2,10 +2,12 @@ import { NextResponse } from 'next/server';
 import { requireSessionAndAdmin } from '@/lib/api-helpers';
 import { deleteSession, getSession, getSessionCounts, updateSession } from '@/lib/db';
 import { publishSessionEvent } from '@/lib/events';
-import { updateSessionSchema } from '@/lib/types';
+import { archiveSessionSchema, updateSessionSchema } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
+
+const sessionPatchSchema = updateSessionSchema.merge(archiveSessionSchema.partial());
 
 type RouteContext = { params: Promise<{ sessionId: string }> };
 
@@ -26,7 +28,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   try {
     const body = await request.json();
-    const parsed = updateSessionSchema.safeParse(body);
+    const parsed = sessionPatchSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         {

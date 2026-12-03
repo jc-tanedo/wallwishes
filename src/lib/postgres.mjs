@@ -58,7 +58,9 @@ export async function initializeSchema(pool) {
     await client.query(`ALTER TABLE sessions
       ADD COLUMN IF NOT EXISTS floating_signatures BOOLEAN NOT NULL DEFAULT TRUE,
       ADD COLUMN IF NOT EXISTS show_showcase_header BOOLEAN NOT NULL DEFAULT FALSE,
-      ADD COLUMN IF NOT EXISTS showcase_background JSONB`);
+      ADD COLUMN IF NOT EXISTS showcase_background JSONB,
+      ADD COLUMN IF NOT EXISTS show_pledge_names BOOLEAN NOT NULL DEFAULT TRUE,
+      ADD COLUMN IF NOT EXISTS archived_at TEXT`);
     await client.query('CREATE TABLE IF NOT EXISTS pledges (' + PLEDGES_COLUMNS + ', seq BIGSERIAL)');
     await client.query(
       'CREATE INDEX IF NOT EXISTS idx_pledges_session_order ON pledges(session_id, created_at, seq)'

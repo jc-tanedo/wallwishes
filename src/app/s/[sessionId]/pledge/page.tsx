@@ -253,6 +253,18 @@ export default function PledgeKioskPage() {
     );
   }
 
+  if (session.archived_at) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center">
+        <h1 className="font-brand text-3xl font-bold">{session.title}</h1>
+        <p>This session is archived and no longer accepting pledges.</p>
+        <Link href={`/s/${session.id}/showcase`}>
+          View the showcase
+        </Link>
+      </main>
+    );
+  }
+
   const fc = session.fields_config;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const kioskUrl = origin ? buildPublicUrl(origin, `/s/${session.id}/pledge`) : '';

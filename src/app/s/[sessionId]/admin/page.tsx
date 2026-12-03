@@ -26,6 +26,8 @@ import {
   useReactTable,
 } from '@tanstack/react-table';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   Check,
   Copy,
@@ -106,6 +108,7 @@ function AdminDashboardInner() {
   const [draftSpotlightSeconds, setDraftSpotlightSeconds] = useState(5);
   const [draftFloatingSignatures, setDraftFloatingSignatures] = useState(true);
   const [draftShowShowcaseHeader, setDraftShowShowcaseHeader] = useState(false);
+  const [draftShowPledgeNames, setDraftShowPledgeNames] = useState(true);
   const [draftFields, setDraftFields] = useState<FieldsConfig | null>(null);
   const [draftBackground, setDraftBackground] = useState<ShowcaseBackground | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -124,6 +127,7 @@ function AdminDashboardInner() {
     setDraftSpotlightSeconds(s.spotlight_seconds);
     setDraftFloatingSignatures(s.floating_signatures);
     setDraftShowShowcaseHeader(s.show_showcase_header);
+    setDraftShowPledgeNames(s.show_pledge_names);
     setDraftBackground(s.showcase_background);
     setDraftFields(s.fields_config);
     setPosterTheme(s.default_theme);
@@ -423,7 +427,7 @@ function AdminDashboardInner() {
     }
   };
 
-  const saveSessionSettings = async (patch: Partial<SessionPublic>, message: string) => {
+  const saveSessionSettings = async (patch: Partial<SessionPublic> & { archived?: boolean }, message: string) => {
     if (savingSettings) return;
     setSavingSettings(true);
     try {
@@ -479,6 +483,7 @@ function AdminDashboardInner() {
       spotlight_seconds: draftSpotlightSeconds,
       floating_signatures: draftFloatingSignatures,
       show_showcase_header: draftShowShowcaseHeader,
+      show_pledge_names: draftShowPledgeNames,
       fields_config: draftFields,
     }, 'Settings saved & pushed live to connected screens');
   };
@@ -789,7 +794,7 @@ function AdminDashboardInner() {
             </span>
           </span>
         }
-        subtitle="Organizer Admin Console"
+        subtitle={session.archived_at ? 'Organizer Admin Console · Archived' : 'Organizer Admin Console'}
         actions={
           <div className="flex items-center gap-2 pr-2">
             <Link href={`/s/${session.id}/pledge`} target="_blank">
@@ -1313,6 +1318,13 @@ function AdminDashboardInner() {
                         onChange={(_ev, value) => setDraftShowShowcaseHeader(value)}
                       />
                     </label>
+                    <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+                      Show pledge names
+                      <Switch
+                        selected={draftShowPledgeNames}
+                        onChange={(_ev, value) => setDraftShowPledgeNames(value)}
+                      />
+                    </label>
                   </div>
 
                   <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
@@ -1439,6 +1451,29 @@ function AdminDashboardInner() {
                       );
                     })}
                   </div>
+                </Card>
+
+                <Card variant="outlined" className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] p-6">
+                  <div>
+                    <h2 className="font-brand text-xl font-bold">Session status</h2>
+                    <p className="mt-1 text-sm text-[var(--md-sys-color-on-surface-variant)]">
+                      {session.archived_at
+                        ? 'Archived. The showcase is available and the kiosk is closed.'
+                        : 'Active and accepting pledges.'}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="tonal"
+                    disabled={savingSettings}
+                    onClick={() => void saveSessionSettings(
+                      { archived: !session.archived_at },
+                      session.archived_at ? 'Session accepting pledges again' : 'Session archived'
+                    )}
+                    startIcon={session.archived_at ? <ArchiveRestore className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+                  >
+                    {session.archived_at ? 'Unarchive Session' : 'Archive Session'}
+                  </Button>
                 </Card>
 
                 <div className="flex flex-wrap items-center justify-between gap-4">

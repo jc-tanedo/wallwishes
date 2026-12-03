@@ -393,7 +393,13 @@ export default function ShowcaseWallPage() {
     );
   }
 
-  const { floating_signatures: floatingSignatures, show_showcase_header: showShowcaseHeader } = session;
+  const {
+    floating_signatures: floatingSignatures,
+    show_showcase_header: showShowcaseHeader,
+    show_pledge_names: showPledgeNames,
+  } = session;
+
+  const spotlightName = showPledgeNames && activeSpotlight?.name;
 
   return (
     <div
@@ -490,6 +496,7 @@ export default function ShowcaseWallPage() {
             >
               {visibleSlice.map((pledge) => {
                 const isNew = pledge.id === highlightedId;
+                const displayName = showPledgeNames && pledge.name;
                 return (
                   <div
                     key={pledge.id}
@@ -520,11 +527,11 @@ export default function ShowcaseWallPage() {
                       />
                     </div>
 
-                    {(pledge.name || pledge.organization) && (
+                    {(displayName || pledge.organization) && (
                       <div className="mt-2 shrink-0 pt-1 text-center">
-                        {pledge.name && (
+                        {displayName && (
                           <div className="truncate font-brand text-xs font-bold uppercase tracking-wide text-[var(--md-sys-color-on-surface)] sm:text-sm lg:text-base">
-                            {pledge.name}
+                            {displayName}
                           </div>
                         )}
                         {pledge.organization && (
@@ -642,11 +649,11 @@ export default function ShowcaseWallPage() {
                 />
               </motion.div>
 
-              {(activeSpotlight.name || activeSpotlight.organization || activeSpotlight.message) && (
+              {(spotlightName || activeSpotlight.organization || activeSpotlight.message) && (
                 <div className="space-y-1.5">
-                  {activeSpotlight.name && (
+                  {spotlightName && (
                     <h2 className="font-brand text-3xl font-extrabold uppercase tracking-wide sm:text-5xl">
-                      {activeSpotlight.name}
+                      {spotlightName}
                     </h2>
                   )}
                   {activeSpotlight.organization && (

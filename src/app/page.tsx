@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Button,
   ButtonGroup,
@@ -9,6 +9,11 @@ import {
   Divider,
   IconButton,
   LoadingIndicator,
+  Switch,
+  Tab,
+  TabContext,
+  TabPanel,
+  Tabs,
   TextField,
   TopAppBar,
   useSnackbar,
@@ -29,6 +34,7 @@ import { useAppTheme } from '@/components/AppThemeProvider';
 import { LogoUploader } from '@/components/LogoUploader';
 import { SeedColorPicker } from '@/components/SeedColorPicker';
 import { SessionAccessDialog } from '@/components/SessionAccessDialog';
+import { SessionManagement } from '@/components/SessionManagement';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   getRecentSessions,
@@ -41,6 +47,7 @@ import {
   type FieldsConfig,
   type SessionCounts,
   type SessionPublic,
+  type SessionSummary,
   type ThemeMode,
 } from '@/lib/types';
 import { parseSessionInput, withBasePath } from '@/lib/url';
@@ -57,8 +64,11 @@ export default function HomePage() {
   );
   const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
   const [defaultTheme, setDefaultTheme] = useState<ThemeMode>('light');
+  const [showPledgeNames, setShowPledgeNames] = useState(true);
   const [fieldsConfig, setFieldsConfig] = useState<FieldsConfig>(DEFAULT_FIELDS_CONFIG);
   const [creating, setCreating] = useState(false);
+  const [managedSessions, setManagedSessions] = useState<SessionSummary[] | null>(null);
+  const [dashboardTab, setDashboardTab] = useState('launcher');
 
   // Created session dialog state
   const [createdSession, setCreatedSession] = useState<{
@@ -79,6 +89,35 @@ export default function HomePage() {
   useEffect(() => {
     setRecentSessions(getRecentSessions());
   }, []);
+
+  const refreshManagedSessions = useCallback(async () => {
+    const response = await fetch(withBasePath('/api/dashboard/sessions'));
+    if (response.status === 403) {
+      setManagedSessions(null);
+      setDashboardTab('launcher');
+      return;
+    }
+    if (!response.ok) throw new Error('Could not load the session list');
+
+    const data = await response.json();
+    setManagedSessions(data.sessions);
+  }, []);
+
+  useEffect(() => {
+    void refreshManagedSessions().catch(() => {});
+  }, [refreshManagedSessions]);
+
+  const rememberCreatedSession = (created: { session: SessionPublic; adminToken: string }) => {
+    const { session, adminToken } = created;
+    setRecentSessions(saveRecentSession({
+      sessionId: session.id,
+      title: session.title,
+      seedColor: session.seed_color,
+      adminToken,
+      lastVisitedAt: new Date().toISOString(),
+    }));
+    setCreatedSession(created);
+  };
 
   const handleSeedColorChange = (hex: string) => {
     setSeedColor(hex);
@@ -108,6 +147,7 @@ export default function HomePage() {
           logo_data_url: logoDataUrl,
           seed_color: seedColor,
           default_theme: defaultTheme,
+          show_pledge_names: showPledgeNames,
           fields_config: fieldsConfig,
         }),
       });
@@ -118,15 +158,7 @@ export default function HomePage() {
         return;
       }
 
-      const nextRecent = saveRecentSession({
-        sessionId: data.session.id,
-        title: data.session.title,
-        seedColor: data.session.seed_color,
-        adminToken: data.adminToken,
-        lastVisitedAt: new Date().toISOString(),
-      });
-      setRecentSessions(nextRecent);
-      setCreatedSession({ session: data.session, adminToken: data.adminToken });
+      rememberCreatedSession(data);
       void show('Pledge wall created and saved');
     } catch {
       void show('Network error while creating session');
@@ -180,7 +212,13 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <TabContext
+      value={dashboardTab}
+      onChange={(_event, tab) => {
+        setDashboardTab(String(tab));
+        if (tab === 'sessions') void refreshManagedSessions().catch(() => void show('Could not refresh the session list'));
+      }}
+    >
       <TopAppBar
         variant="small"
         title={
@@ -191,7 +229,7 @@ export default function HomePage() {
             <span>WallWishes</span>
           </span>
         }
-        subtitle="Interactive Pledge Wall Suite"
+        subtitle={managedSessions ? 'Super admin' : 'Interactive Pledge Wall Suite'}
         actions={
           <div className="flex items-center gap-2 pr-2">
             <span className="hidden sm:inline-flex items-center rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-1 text-xs font-semibold text-[var(--md-sys-color-on-secondary-container)]">
@@ -202,7 +240,15 @@ export default function HomePage() {
         }
       />
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-8">
+      {managedSessions && (
+        <div className="mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8">
+          <Tabs variant="primary" aria-label="Dashboard">
+            <Tab value="launcher" label="Launcher" />
+            <Tab value="sessions" label="Sessions" />
+          </Tabs>
+        </div>
+      )}
+      <TabPanel value="launcher" className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-8 sm:px-6 lg:px-8">
         {/* Expressive Hero Banner */}
         <motion.section
           initial={{ opacity: 0, y: 12 }}
@@ -214,7 +260,7 @@ export default function HomePage() {
             <div className="max-w-2xl space-y-2.5">
               <div className="inline-flex items-center gap-2 rounded-full bg-[var(--md-sys-color-surface)]/75 px-3 py-1 text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
                 <QrCode className="h-3.5 w-3.5 text-[var(--md-sys-color-primary)]" />
-                <span>No Login Required • Save by Session ID or QR Code</span>
+                <span>Guest access by session ID or QR code</span>
               </div>
               <h1 className="font-brand text-3xl font-extrabold tracking-tight sm:text-4xl">
                 Every pledge leaves a lasting mark.
@@ -314,6 +360,13 @@ export default function HomePage() {
                       Dark Mode
                     </Button>
                   </ButtonGroup>
+                  <label className="mt-2 flex items-center justify-between gap-4 text-sm font-medium">
+                    Show pledge names
+                    <Switch
+                      selected={showPledgeNames}
+                      onChange={(_ev, value) => setShowPledgeNames(value)}
+                    />
+                  </label>
                 </div>
 
                 <div className="flex flex-col gap-2">
@@ -542,7 +595,12 @@ export default function HomePage() {
             </Card>
           </div>
         </div>
-      </main>
+      </TabPanel>
+      {managedSessions && (
+        <TabPanel value="sessions" className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+          <SessionManagement sessions={managedSessions} onRefresh={refreshManagedSessions} onImport={rememberCreatedSession} />
+        </TabPanel>
+      )}
 
       {createdSession && (
         <SessionAccessDialog
@@ -552,6 +610,6 @@ export default function HomePage() {
           adminToken={createdSession.adminToken}
         />
       )}
-    </div>
+    </TabContext>
   );
 }

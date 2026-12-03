@@ -62,10 +62,20 @@ export interface SessionPublic {
   spotlight_seconds: number;
   floating_signatures: boolean;
   show_showcase_header: boolean;
+  show_pledge_names: boolean;
   showcase_background: ShowcaseBackground | null;
   fields_config: FieldsConfig;
   created_at: string;
   updated_at: string;
+  archived_at: string | null;
+}
+
+export interface SessionSummary {
+  id: string;
+  title: string;
+  created_at: string;
+  archived_at: string | null;
+  pledge_count: number;
 }
 
 export interface SessionCounts {
@@ -184,6 +194,7 @@ export const createSessionSchema = z.object({
   spotlight_seconds: z.coerce.number().int().min(2).max(20).optional().default(5),
   floating_signatures: z.boolean().default(true),
   show_showcase_header: z.boolean().default(false),
+  show_pledge_names: z.boolean().default(true),
   showcase_background: showcaseBackgroundSchema.nullable().optional(),
   fields_config: fieldsConfigSchema.optional().default(DEFAULT_FIELDS_CONFIG),
 });
@@ -202,6 +213,7 @@ export const updateSessionSchema = z.object({
   spotlight_seconds: z.coerce.number().int().min(2).max(20).optional(),
   floating_signatures: z.boolean().optional(),
   show_showcase_header: z.boolean().optional(),
+  show_pledge_names: z.boolean().optional(),
   showcase_background: showcaseBackgroundSchema.nullable().optional(),
   fields_config: fieldsConfigSchema.optional(),
 });
@@ -213,7 +225,7 @@ export const createPledgeSchema = z.object({
   phone: z.string().trim().max(60).optional().nullable(),
   message: z.string().trim().max(400).optional().nullable(),
   paths: z
-    .array(z.string().min(1).max(25_000))
+    .array(z.string().min(1).max(100_000, 'One or more strokes in your signature are too long. Please clear it and try again.'))
     .min(1, 'Please draw your signature before submitting')
     .max(250, 'Signature has too many strokes'),
 });
@@ -223,3 +235,17 @@ export const updatePledgeSchema = z.object({
   name: z.string().trim().max(100).optional(),
   organization: z.string().trim().max(120).nullable().optional(),
 });
+
+export const archiveSessionSchema = z.object({ archived: z.boolean() });
+
+export const sessionBackupSchema = z.object({
+  format: z.literal('wallwishes-session'),
+  version: z.literal(1),
+  session: updateSessionSchema.extend({ title: z.string().trim().min(1).max(120) }),
+  pledges: z.array(createPledgeSchema.extend({
+    created_at: z.string().datetime({ offset: true }),
+    is_hidden: z.boolean(),
+  })),
+});
+
+export type SessionBackup = z.infer<typeof sessionBackupSchema>;

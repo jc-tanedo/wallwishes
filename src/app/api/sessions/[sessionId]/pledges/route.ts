@@ -35,6 +35,10 @@ export async function POST(request: Request, context: RouteContext) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });
   }
 
+  if (session.archived_at) {
+    return NextResponse.json({ error: 'This session is archived and no longer accepting pledges.' }, { status: 409 });
+  }
+
   try {
     const body = await request.json();
     const parsed = createPledgeSchema.safeParse(body);
@@ -84,6 +88,10 @@ export async function POST(request: Request, context: RouteContext) {
       message: fc.message.enabled ? data.message : null,
       paths: data.paths,
     });
+
+    if (!pledge) {
+      return NextResponse.json({ error: 'This session is no longer accepting pledges.' }, { status: 409 });
+    }
 
     publishSessionEvent(sessionId, { type: 'pledge:created', pledge });
     return NextResponse.json({ pledge }, { status: 201 });
