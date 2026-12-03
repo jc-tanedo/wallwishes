@@ -1,44 +1,72 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { cookies } from 'next/headers';
 
-const hash = (value: string | Buffer) => createHash('sha256').update(value).digest();
+export type DashboardRole = 'organizer' | 'super-admin';
 
-export function getDashboardRole(request: Request): 'organizer' | 'super-admin' | null {
-  const credentials = request.headers.get('authorization')?.match(/^Basic ([A-Za-z0-9+/]+={0,2})$/i);
-  if (!credentials) return null;
+export const DASHBOARD_COOKIE = 'wallwishes_dashboard';
+export const DASHBOARD_SESSION_SECONDS = 12 * 60 * 60;
 
-  const supplied = hash(Buffer.from(credentials[1], 'base64'));
-  const password = process.env.WALLWISHES_DASHBOARD_PASSWORD;
-  const superPassword = process.env.WALLWISHES_SUPER_ADMIN_PASSWORD;
-  if (password?.trim() && timingSafeEqual(supplied, hash(`wallwishes:${password}`))) {
-    return 'organizer';
-  }
-  if (superPassword?.trim() && timingSafeEqual(supplied, hash(`wallwishes:${superPassword}`))) {
-    return 'super-admin';
+function getPassword(role: DashboardRole) {
+  const password = role === 'organizer'
+    ? process.env.WALLWISHES_DASHBOARD_PASSWORD
+    : process.env.WALLWISHES_SUPER_ADMIN_PASSWORD;
+  return password?.trim() ? password : undefined;
+}
+
+export function isDashboardConfigured() {
+  return Boolean(getPassword('organizer') || getPassword('super-admin'));
+}
+
+function equal(left: string, right: string) {
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(digest(left), digest(right));
+}
+
+function sign(value: string, password: string) {
+  return createHmac('sha256', password).update(`wallwishes-dashboard/v1:${value}`).digest('base64url');
+}
+
+export function startDashboardSession(attempt: string) {
+  // If both roles use the same password, it grants organizer access only.
+  const roles: DashboardRole[] = ['organizer', 'super-admin'];
+  for (const role of roles) {
+    const password = getPassword(role);
+    if (!password || !equal(attempt, password)) continue;
+
+    const expires = Math.floor(Date.now() / 1000) + DASHBOARD_SESSION_SECONDS;
+    const value = `${role}.${expires}.${randomBytes(16).toString('base64url')}`;
+    return `${value}.${sign(value, password)}`;
   }
   return null;
 }
 
-export function requireDashboardPassword(request: Request): Response | null {
-  if (getDashboardRole(request)) return null;
+export async function getDashboardRole(): Promise<DashboardRole | null> {
+  const token = (await cookies()).get(DASHBOARD_COOKIE)?.value;
+  const match = token?.match(/^(organizer|super-admin)\.(\d{1,12})\.([\w-]{22})\.([\w-]{43})$/);
+  if (!match) return null;
 
-  if (!process.env.WALLWISHES_DASHBOARD_PASSWORD?.trim() && !process.env.WALLWISHES_SUPER_ADMIN_PASSWORD?.trim()) {
-    return Response.json({ error: 'Set WALLWISHES_DASHBOARD_PASSWORD to enable the dashboard' }, {
-      status: 503,
-      headers: { 'Cache-Control': 'no-store' },
-    });
-  }
+  const [, role, expires, nonce, signature] = match;
+  const access = role as DashboardRole;
+  const password = getPassword(access);
+  if (!password || Number(expires) <= Math.floor(Date.now() / 1000)) return null;
 
-  return Response.json({ error: 'Dashboard password required' }, {
-    status: 401,
-    headers: {
-      'WWW-Authenticate': 'Basic realm="WallWishes Dashboard", charset="UTF-8"',
-      'Cache-Control': 'no-store',
-    },
+  return equal(signature, sign(`${role}.${expires}.${nonce}`, password)) ? access : null;
+}
+
+export async function requireDashboardSession() {
+  if (await getDashboardRole()) return null;
+
+  const configured = isDashboardConfigured();
+  return Response.json({
+    error: configured ? 'Sign in to the dashboard first' : 'Set a dashboard password to enable access',
+  }, {
+    status: configured ? 401 : 503,
+    headers: { 'Cache-Control': 'no-store' },
   });
 }
 
-export function requireSuperAdmin(request: Request): Response | null {
-  if (getDashboardRole(request) === 'super-admin') return null;
+export async function requireSuperAdmin() {
+  if (await getDashboardRole() === 'super-admin') return null;
   return Response.json({ error: 'Super-admin access required' }, {
     status: 403,
     headers: { 'Cache-Control': 'no-store' },
