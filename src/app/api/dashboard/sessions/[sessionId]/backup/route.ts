@@ -1,8 +1,8 @@
 import { requireSuperAdmin } from '@/lib/dashboard-auth';
 import { exportSessionBackup } from '@/lib/db';
 
-export async function GET(request: Request, context: { params: Promise<{ sessionId: string }> }) {
-  const authError = requireSuperAdmin(request);
+export async function GET(_request: Request, context: { params: Promise<{ sessionId: string }> }) {
+  const authError = await requireSuperAdmin();
   if (authError) return authError;
 
   const { sessionId } = await context.params;

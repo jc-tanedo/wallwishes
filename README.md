@@ -242,9 +242,9 @@ The included [Dockerfile](Dockerfile) and [Compose example](docker-compose.examp
 | `WALLWISHES_HOST` | Compose | `events.example.com` | Hostname used in Traefik router rule. |
 | `TRAEFIK_CERTRESOLVER` | Compose | `letsencrypt` | Traefik TLS certresolver name. |
 
-Set the passwords in `.env` and sign in over HTTPS with the username `wallwishes`. Use the organizer password for the launcher or the super-admin password for the launcher and **Sessions** tab. If both are blank, the launcher and session creation are disabled. The kiosk and showcase stay public, and each session’s Admin Console uses its own token.
+Set the passwords in `.env` and enter your password on the dashboard sign-in screen over HTTPS. Use the organizer password for the launcher or the super-admin password for the launcher and **Sessions** tab. If both are blank, the launcher and session creation are disabled. The kiosk and showcase stay public, and each session’s Admin Console uses its own token.
 
-After changing either password in a Compose deployment, apply it with `docker compose up -d --force-recreate wallwishes`. If your browser has cached the organizer login, use a private window to sign in as super admin.
+After changing either password in a Compose deployment, apply it with `docker compose up -d --force-recreate wallwishes`. Use **Sign out** on the dashboard to switch between organizer and super-admin access.
 
 Back up PostgreSQL with `pg_dump`.
 
@@ -318,7 +318,7 @@ Open `/s/[sessionId]/showcase` on the venue projector, LED wall, or large monito
 
 ### Super-admin session management
 
-Sign in to the launcher as `wallwishes` using `WALLWISHES_SUPER_ADMIN_PASSWORD` to open the **Sessions** tab. If your browser already uses the organizer password, open a private window to sign in separately.
+Enter `WALLWISHES_SUPER_ADMIN_PASSWORD` on the dashboard sign-in screen to open the **Sessions** tab. Sign out first if you are signed in as an organizer.
 
 The **Sessions** tab lists active and archived sessions with pledge counts. It can archive or unarchive any session. **Export backup** downloads a JSON file with the session settings and all pledges, including hidden ones and their contact details. Keep these files private. **Load backup** creates a new active session with fresh links and an admin token.
 

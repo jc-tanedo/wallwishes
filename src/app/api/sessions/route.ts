@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireDashboardPassword } from '@/lib/dashboard-auth';
+import { requireDashboardSession } from '@/lib/dashboard-auth';
 import { createSession } from '@/lib/db';
 import { createSessionSchema } from '@/lib/types';
 
@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
-  const authError = requireDashboardPassword(request);
+  const authError = await requireDashboardSession();
   if (authError) return authError;
 
   const mediaType = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
