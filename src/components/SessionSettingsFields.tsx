@@ -210,9 +210,10 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
         </label>
 
         {engagementConfig.keepsake_enabled && (
-          <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4 pt-1">
             <TextField
               variant="outlined"
+              style={{ minWidth: 0 }}
               label="Keepsake Headline"
               required
               maxLength={80}
@@ -226,6 +227,7 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
             />
             <TextField
               variant="outlined"
+              style={{ minWidth: 0 }}
               label="Event Hashtag (optional)"
               maxLength={48}
               placeholder="#ClimateSummit26"
@@ -377,9 +379,10 @@ export function SessionBrandingFields({ title, subtitle, statement, setDraftTitl
   return (
     <div className="flex flex-col gap-4">
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4">
         <TextField
           variant="outlined"
+          style={{ minWidth: 0 }}
           label={optional ? 'Event Title (Optional)' : 'Event Title'}
           required={!optional}
           placeholder={optional ? 'Community Pledge Wall' : undefined}
@@ -388,6 +391,7 @@ export function SessionBrandingFields({ title, subtitle, statement, setDraftTitl
         />
         <TextField
           variant="outlined"
+          style={{ minWidth: 0 }}
           label={optional ? 'Host / Subtitle (Optional)' : 'Host / Subtitle'}
           placeholder={optional ? 'e.g. Innovation Summit 2026' : undefined}
           value={subtitle}
@@ -397,6 +401,7 @@ export function SessionBrandingFields({ title, subtitle, statement, setDraftTitl
 
       <TextField
         variant="outlined"
+        style={{ minWidth: 0 }}
         label={optional ? 'Pledge Statement (Optional)' : 'Pledge Statement'}
         placeholder={optional ? DEFAULT_PLEDGE_STATEMENT : undefined}
         multiline
