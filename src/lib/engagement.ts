@@ -1,0 +1,239 @@
+import { z } from 'zod';
+
+export type WallLayoutMode = 'grid' | 'collage';
+
+export interface EngagementConfig {
+  keepsake_enabled: boolean;
+  keepsake_headline: string;
+  keepsake_hashtag: string;
+  goal_enabled: boolean;
+  goal_target: number;
+  goal_label: string;
+  milestones_enabled: boolean;
+  wall_layout: WallLayoutMode;
+  show_message_ticker: boolean;
+}
+
+export const DEFAULT_ENGAGEMENT_CONFIG: EngagementConfig = {
+  keepsake_enabled: true,
+  keepsake_headline: 'I signed the pledge wall!',
+  keepsake_hashtag: '',
+  goal_enabled: false,
+  goal_target: 100,
+  goal_label: 'Pledge Goal',
+  milestones_enabled: true,
+  wall_layout: 'grid',
+  show_message_ticker: false,
+};
+
+export const engagementConfigSchema = z.object({
+  keepsake_enabled: z.boolean().default(DEFAULT_ENGAGEMENT_CONFIG.keepsake_enabled),
+  keepsake_headline: z
+    .string()
+    .trim()
+    .min(1, 'Keepsake headline is required')
+    .max(80)
+    .default(DEFAULT_ENGAGEMENT_CONFIG.keepsake_headline),
+  keepsake_hashtag: z
+    .string()
+    .trim()
+    .max(48)
+    .default(DEFAULT_ENGAGEMENT_CONFIG.keepsake_hashtag),
+  goal_enabled: z.boolean().default(DEFAULT_ENGAGEMENT_CONFIG.goal_enabled),
+  goal_target: z.coerce
+    .number()
+    .int()
+    .min(5, 'Goal target must be at least 5')
+    .max(100_000, 'Goal target cannot exceed 100,000')
+    .default(DEFAULT_ENGAGEMENT_CONFIG.goal_target),
+  goal_label: z
+    .string()
+    .trim()
+    .min(1, 'Goal label is required')
+    .max(60)
+    .default(DEFAULT_ENGAGEMENT_CONFIG.goal_label),
+  milestones_enabled: z.boolean().default(DEFAULT_ENGAGEMENT_CONFIG.milestones_enabled),
+  wall_layout: z.enum(['grid', 'collage']).default(DEFAULT_ENGAGEMENT_CONFIG.wall_layout),
+  show_message_ticker: z.boolean().default(DEFAULT_ENGAGEMENT_CONFIG.show_message_ticker),
+});
+
+export function normalizeEngagementConfig(
+  raw: Partial<EngagementConfig> | null | undefined
+): EngagementConfig {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_ENGAGEMENT_CONFIG };
+  }
+
+  const rawHeadline =
+    typeof raw.keepsake_headline === 'string' ? raw.keepsake_headline.trim() : '';
+  const keepsake_headline = rawHeadline
+    ? rawHeadline.slice(0, 80)
+    : DEFAULT_ENGAGEMENT_CONFIG.keepsake_headline;
+
+  const keepsake_hashtag =
+    typeof raw.keepsake_hashtag === 'string'
+      ? raw.keepsake_hashtag.trim().slice(0, 48)
+      : DEFAULT_ENGAGEMENT_CONFIG.keepsake_hashtag;
+
+  const rawTarget = Number(raw.goal_target);
+  const goal_target = Number.isFinite(rawTarget)
+    ? Math.max(5, Math.min(100_000, Math.round(rawTarget)))
+    : DEFAULT_ENGAGEMENT_CONFIG.goal_target;
+
+  const rawLabel = typeof raw.goal_label === 'string' ? raw.goal_label.trim() : '';
+  const goal_label = rawLabel
+    ? rawLabel.slice(0, 60)
+    : DEFAULT_ENGAGEMENT_CONFIG.goal_label;
+
+  return {
+    keepsake_enabled:
+      raw.keepsake_enabled === undefined
+        ? DEFAULT_ENGAGEMENT_CONFIG.keepsake_enabled
+        : Boolean(raw.keepsake_enabled),
+    keepsake_headline,
+    keepsake_hashtag,
+    goal_enabled: Boolean(raw.goal_enabled),
+    goal_target,
+    goal_label,
+    milestones_enabled:
+      raw.milestones_enabled === undefined
+        ? DEFAULT_ENGAGEMENT_CONFIG.milestones_enabled
+        : Boolean(raw.milestones_enabled),
+    wall_layout: raw.wall_layout === 'collage' ? 'collage' : 'grid',
+    show_message_ticker: Boolean(raw.show_message_ticker),
+  };
+}
+
+export function formatHashtag(raw: string): string {
+  const cleaned = raw.trim().replace(/\s+/g, '').replace(/^#+/, '');
+  return cleaned ? `#${cleaned}` : '';
+}
+
+export interface GoalProgress {
+  enabled: boolean;
+  current: number;
+  target: number;
+  ratio: number;
+  percent: number;
+  reached: boolean;
+}
+
+export function computeGoalProgress(
+  currentCount: number,
+  config: EngagementConfig
+): GoalProgress {
+  const target = Math.max(1, config.goal_target);
+  const current = Math.max(0, currentCount);
+  const ratio = Math.min(1, current / target);
+  const percent = Math.round(ratio * 100);
+  return {
+    enabled: config.goal_enabled,
+    current,
+    target,
+    ratio,
+    percent,
+    reached: current >= target,
+  };
+}
+
+export function computeMilestoneThresholds(target: number): number[] {
+  if (!Number.isFinite(target) || target < 1) return [];
+  const safeTarget = Math.round(target);
+  const candidates = [
+    Math.round(safeTarget * 0.25),
+    Math.round(safeTarget * 0.5),
+    Math.round(safeTarget * 0.75),
+    safeTarget,
+  ].filter((n) => n >= 1 && n <= safeTarget);
+  return [...new Set(candidates)].sort((a, b) => a - b);
+}
+
+export interface MilestoneEvent {
+  count: number;
+  target: number;
+  percent: number;
+  isGoalReached: boolean;
+}
+
+export function detectCrossedMilestone(
+  previousCount: number,
+  nextCount: number,
+  config: EngagementConfig
+): MilestoneEvent | null {
+  if (!config.goal_enabled || !config.milestones_enabled || nextCount <= previousCount) {
+    return null;
+  }
+
+  const target = Math.max(1, config.goal_target);
+  const thresholds = computeMilestoneThresholds(target);
+  let crossed: number | null = null;
+  for (const t of thresholds) {
+    if (previousCount < t && nextCount >= t) {
+      crossed = t;
+    }
+  }
+  if (crossed === null) return null;
+
+  return {
+    count: crossed,
+    target,
+    percent: Math.round((crossed / target) * 100),
+    isGoalReached: crossed >= target,
+  };
+}
+
+export interface CollagePlacement {
+  pledgeId: string;
+  leftPercent: number;
+  topPercent: number;
+  widthPercent: number;
+  heightPercent: number;
+  rotationDeg: number;
+  scale: number;
+  zIndex: number;
+}
+
+function hashUnit(seedStr: string, salt: number): number {
+  let hash = 2166136261 ^ salt;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash ^= seedStr.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) % 10_000) / 10_000;
+}
+
+export function computeCollagePlacements(
+  pledgeIds: string[],
+  cols: number,
+  rows: number
+): CollagePlacement[] {
+  const safeCols = Math.max(2, cols);
+  const safeRows = Math.max(1, rows);
+  const cellW = 86 / safeCols;
+  const cellH = 82 / safeRows;
+
+  return pledgeIds.map((pledgeId, idx) => {
+    const col = idx % safeCols;
+    const row = Math.floor(idx / safeCols) % safeRows;
+    const rx = hashUnit(`${pledgeId}:x`, idx);
+    const ry = hashUnit(`${pledgeId}:y`, idx);
+    const rr = hashUnit(`${pledgeId}:r`, idx);
+    const rs = hashUnit(`${pledgeId}:s`, idx);
+
+    const baseLeft = 7 + col * cellW + cellW * 0.5;
+    const baseTop = 9 + row * cellH + cellH * 0.5;
+    const jitterX = (rx - 0.5) * cellW * 0.42;
+    const jitterY = (ry - 0.5) * cellH * 0.38;
+
+    return {
+      pledgeId,
+      leftPercent: Number(Math.max(8, Math.min(92, baseLeft + jitterX)).toFixed(2)),
+      topPercent: Number(Math.max(10, Math.min(90, baseTop + jitterY)).toFixed(2)),
+      widthPercent: Number(Math.min(44, cellW * 0.92).toFixed(2)),
+      heightPercent: Number(Math.min(46, cellH * 0.88).toFixed(2)),
+      rotationDeg: Number(((rr - 0.5) * 12).toFixed(2)),
+      scale: Number((0.94 + rs * 0.14).toFixed(3)),
+      zIndex: 1 + (idx % 5),
+    };
+  });
+}

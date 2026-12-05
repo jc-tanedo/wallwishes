@@ -5,8 +5,11 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { generateColorScheme } from 'm3-expressive-react';
 import { PDFDocument } from 'pdf-lib';
-import { buildStandaloneSignatureSvg, parseViewBox } from './signature';
-import type { PledgeRecord, SessionPublic, ThemeMode } from './types';
+import { buildStandaloneSignatureSvg } from './signature';
+import { escapeXml, fitSignatureSvg, truncateText } from './signature-vector';
+import { countSessionPledges, isVisiblePledge, type PledgeRecord, type SessionAdmin, type SessionPublic, type ThemeMode } from './types';
+import { computeCollagePlacements } from './engagement';
+import { computeWallGridGeometry } from './wall-layout';
 
 function resolveFontFiles(): string[] {
   const candidates = [
@@ -34,12 +37,19 @@ export function renderSvgToPng(svg: string, width: number): Buffer {
   return Buffer.from(resvg.render().asPng());
 }
 
-function escapeCsvCell(value: string | number | null | undefined): string {
+const SAFE_SIGNED_NUMBER_OR_PHONE_REGEX = /^[+-]\d[\d ().\-]*$/;
+const DANGEROUS_CSV_PREFIX_REGEX = /^[\t\r]|^\s*[=+\-@]/;
+
+export function escapeCsvCell(value: string | number | null | undefined): string {
   const str = value === null || value === undefined ? '' : String(value);
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+  const safe =
+    DANGEROUS_CSV_PREFIX_REGEX.test(str) && !SAFE_SIGNED_NUMBER_OR_PHONE_REGEX.test(str)
+      ? `'${str}`
+      : str;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return str;
+  return safe;
 }
 
 function safeSlug(text: string): string {
@@ -55,6 +65,14 @@ export function buildSignatureFilenameBase(pledge: PledgeRecord, index: number):
   const num = String(index + 1).padStart(3, '0');
   const shortId = pledge.id.slice(0, 6);
   return `${num}_${safeSlug(pledge.name)}_${shortId}`;
+}
+
+export function formatPledgeStatus(
+  pledge: Pick<PledgeRecord, 'is_hidden' | 'moderation_status'>
+): string {
+  if (pledge.moderation_status === 'pending') return 'Pending';
+  if (pledge.moderation_status === 'rejected') return 'Rejected';
+  return pledge.is_hidden ? 'Hidden' : 'Visible';
 }
 
 export function generateCsv(pledges: PledgeRecord[]): Buffer {
@@ -86,7 +104,7 @@ export function generateCsv(pledges: PledgeRecord[]): Buffer {
         p.email ?? '',
         p.phone ?? '',
         p.message ?? '',
-        p.is_hidden ? 'Hidden' : 'Visible',
+        formatPledgeStatus(p),
         p.created_at,
         `signatures/svg/${fileBase}.svg`,
         svgStandalone,
@@ -101,7 +119,7 @@ export function generateCsv(pledges: PledgeRecord[]): Buffer {
 }
 
 export async function generateExcel(
-  session: SessionPublic,
+  session: SessionPublic | SessionAdmin,
   pledges: PledgeRecord[],
   options: { embedSignatures: boolean }
 ): Promise<Buffer> {
@@ -152,7 +170,7 @@ export async function generateExcel(
       email: p.email ?? '',
       phone: p.phone ?? '',
       message: p.message ?? '',
-      status: p.is_hidden ? 'Hidden' : 'Visible',
+      status: formatPledgeStatus(p),
       created_at: new Date(p.created_at).toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
     });
 
@@ -185,7 +203,7 @@ export async function generateExcel(
   const infoHeader = infoSheet.getRow(1);
   infoHeader.font = { bold: true };
 
-  const visibleCount = pledges.filter((p) => !p.is_hidden).length;
+  const counts = countSessionPledges(pledges);
   infoSheet.addRows([
     { prop: 'Session ID', val: session.id },
     { prop: 'Event Title', val: session.title },
@@ -193,9 +211,10 @@ export async function generateExcel(
     { prop: 'Pledge Statement', val: session.pledge_statement },
     { prop: 'Theme Seed Color', val: session.seed_color },
     { prop: 'Default Theme', val: session.default_theme },
-    { prop: 'Total Pledges', val: pledges.length },
-    { prop: 'Visible Pledges', val: visibleCount },
-    { prop: 'Hidden Pledges', val: pledges.length - visibleCount },
+    { prop: 'Total Pledges', val: counts.total },
+    { prop: 'Visible Pledges', val: counts.visible },
+    { prop: 'Pending Pledges', val: counts.pending },
+    { prop: 'Hidden Pledges', val: counts.hidden },
     { prop: 'Exported At', val: new Date().toISOString() },
   ]);
 
@@ -204,7 +223,7 @@ export async function generateExcel(
 }
 
 export async function generateZipBundle(
-  session: SessionPublic,
+  session: SessionPublic | SessionAdmin,
   pledges: PledgeRecord[]
 ): Promise<Buffer> {
   const zip = new JSZip();
@@ -215,7 +234,6 @@ export async function generateZipBundle(
     await generateExcel(session, pledges, { embedSignatures: true })
   );
 
-  const visibleCount = pledges.filter((p) => !p.is_hidden).length;
   zip.file(
     'session-info.json',
     JSON.stringify(
@@ -229,11 +247,7 @@ export async function generateZipBundle(
           default_theme: session.default_theme,
           created_at: session.created_at,
         },
-        counts: {
-          total: pledges.length,
-          visible: visibleCount,
-          hidden: pledges.length - visibleCount,
-        },
+        counts: countSessionPledges(pledges),
         exported_at: new Date().toISOString(),
         pledges: pledges.map((p, idx) => {
           const base = buildSignatureFilenameBase(p, idx);
@@ -246,6 +260,7 @@ export async function generateZipBundle(
             phone: p.phone,
             message: p.message,
             is_hidden: p.is_hidden,
+            moderation_status: p.moderation_status,
             created_at: p.created_at,
             svg_file: `signatures/svg/${base}.svg`,
             png_file: `signatures/png/${base}.png`,
@@ -275,25 +290,11 @@ export async function generateZipBundle(
   });
 }
 
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
-
-function truncateText(text: string, maxLen: number): string {
-  if (text.length <= maxLen) return text;
-  return text.slice(0, Math.max(0, maxLen - 1)).trimEnd() + '…';
-}
-
 export function generateWallPosterSvg(
-  session: SessionPublic,
+  session: SessionPublic | SessionAdmin,
   visiblePledges: PledgeRecord[],
   theme: ThemeMode,
-  options?: { fixedRows?: number }
+  options?: { fixedRows?: number; fixedCols?: number }
 ): string {
   const scheme = generateColorScheme({
     seedColor: session.seed_color,
@@ -302,12 +303,12 @@ export function generateWallPosterSvg(
   });
 
   const width = 1920;
-  const headerHeight = 164;
-  const cols = Math.max(2, Math.min(8, session.grid_columns || 5));
-  const totalRows = Math.max(
-    options?.fixedRows ?? Math.max(session.grid_rows || 3, Math.ceil(Math.max(1, visiblePledges.length) / cols)),
-    1
-  );
+  const showHeader = session.show_showcase_header;
+  const headerHeight = showHeader ? 164 : 0;
+  visiblePledges = visiblePledges.filter(isVisiblePledge);
+  const { cols, rows, perPage, totalPages } = computeWallGridGeometry(visiblePledges.length, session, options);
+  const collage = session.engagement_config.wall_layout === 'collage';
+  const totalRows = collage ? rows * totalPages : Math.max(rows, Math.ceil(visiblePledges.length / cols));
   const padX = 56;
   const padY = 44;
   const gapX = 28;
@@ -330,101 +331,162 @@ export function generateWallPosterSvg(
 
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
-    `  <defs>`,
-    `    <linearGradient id="headerGrad" x1="0%" y1="0%" x2="100%" y2="0%">`,
-    `      <stop offset="0%" stop-color="${headerBg}" />`,
-    `      <stop offset="100%" stop-color="${headerBgEnd}" />`,
-    `    </linearGradient>`,
-    `  </defs>`,
-    `  <rect width="${width}" height="${height}" fill="${bgSurface}" />`,
-    `  <rect x="0" y="0" width="${width}" height="${headerHeight}" fill="url(#headerGrad)" />`,
-    `  <rect x="0" y="${headerHeight - 4}" width="${width}" height="4" fill="${scheme['tertiary']}" />`,
   ];
 
-  let titleX = 64;
-  if (session.logo_data_url) {
-    parts.push(
-      `  <rect x="64" y="34" width="96" height="96" rx="20" fill="${bgSurface}" fill-opacity="0.96" />`,
-      `  <image href="${escapeXml(session.logo_data_url)}" x="74" y="44" width="76" height="76" preserveAspectRatio="xMidYMid meet" />`
-    );
-    titleX = 184;
+  if (showHeader || session.showcase_background) {
+    parts.push(`  <defs>`);
+    if (showHeader) {
+      parts.push(
+        `    <linearGradient id="headerGrad" x1="0%" y1="0%" x2="100%" y2="0%">`,
+        `      <stop offset="0%" stop-color="${headerBg}" />`,
+        `      <stop offset="100%" stop-color="${headerBgEnd}" />`,
+        `    </linearGradient>`
+      );
+    }
+    if (session.showcase_background) {
+      parts.push(
+        `    <clipPath id="posterBgClip">`,
+        `      <rect x="0" y="0" width="${width}" height="${height}" />`,
+        `    </clipPath>`
+      );
+    }
+    parts.push(`  </defs>`);
   }
 
-  parts.push(
-    `  <text x="${titleX}" y="72" font-family="Roboto, sans-serif" font-weight="700" font-size="38" fill="${headerText}">${escapeXml(truncateText(session.title, 54))}</text>`
-  );
+  parts.push(`  <rect width="${width}" height="${height}" fill="${bgSurface}" />`);
 
-  const subLine = session.subtitle
-    ? `${session.subtitle}${session.pledge_statement ? '  •  ' + session.pledge_statement : ''}`
-    : session.pledge_statement;
-
-  if (subLine) {
+  if (session.showcase_background) {
+    const bg = session.showcase_background;
+    const cx = width / 2;
+    const cy = height / 2;
+    const preserveAspectRatio = bg.fit === 'contain' ? 'xMidYMid meet' : 'xMidYMid slice';
+    const tx = cx + (bg.x / 100) * width;
+    const ty = cy + (bg.y / 100) * height;
     parts.push(
-      `  <text x="${titleX}" y="114" font-family="Roboto, sans-serif" font-weight="400" font-size="21" fill="${headerText}" fill-opacity="0.88">${escapeXml(truncateText(subLine, 108))}</text>`
+      `  <g clip-path="url(#posterBgClip)" opacity="${(bg.opacity / 100).toFixed(3)}">`,
+      `    <image href="${escapeXml(bg.image_data_url)}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="${preserveAspectRatio}" transform="translate(${tx.toFixed(2)}, ${ty.toFixed(2)}) rotate(${bg.rotation}) scale(${(bg.scale / 100).toFixed(4)}) translate(${(-cx).toFixed(2)}, ${(-cy).toFixed(2)})" />`,
+      `  </g>`
     );
   }
 
-  // Pledge count badge on right of header
-  const badgeText = `${visiblePledges.length} ${visiblePledges.length === 1 ? 'Pledge' : 'Pledges'}`;
-  parts.push(
-    `  <rect x="${width - 252}" y="54" width="188" height="56" rx="28" fill="${accentColor}" />`,
-    `  <text x="${width - 158}" y="90" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="22" fill="${accentText}">${escapeXml(badgeText)}</text>`
-  );
+  if (showHeader) {
+    parts.push(
+      `  <rect x="0" y="0" width="${width}" height="${headerHeight}" fill="url(#headerGrad)" />`,
+      `  <rect x="0" y="${headerHeight - 4}" width="${width}" height="4" fill="${scheme['tertiary']}" />`
+    );
+
+    let titleX = 64;
+    if (session.logo_data_url) {
+      parts.push(
+        `  <rect x="64" y="34" width="96" height="96" rx="20" fill="${bgSurface}" fill-opacity="0.96" />`,
+        `  <image href="${escapeXml(session.logo_data_url)}" x="74" y="44" width="76" height="76" preserveAspectRatio="xMidYMid meet" />`
+      );
+      titleX = 184;
+    }
+
+    parts.push(
+      `  <text x="${titleX}" y="72" font-family="Roboto, sans-serif" font-weight="700" font-size="38" fill="${headerText}">${escapeXml(truncateText(session.title, 54))}</text>`
+    );
+
+    const subLine = session.subtitle
+      ? `${session.subtitle}${session.pledge_statement ? '  •  ' + session.pledge_statement : ''}`
+      : session.pledge_statement;
+
+    if (subLine) {
+      parts.push(
+        `  <text x="${titleX}" y="114" font-family="Roboto, sans-serif" font-weight="400" font-size="21" fill="${headerText}" fill-opacity="0.88">${escapeXml(truncateText(subLine, 108))}</text>`
+      );
+    }
+
+    const badgeText = `${visiblePledges.length} ${visiblePledges.length === 1 ? 'Pledge' : 'Pledges'}`;
+    parts.push(
+      `  <rect x="${width - 252}" y="54" width="188" height="56" rx="28" fill="${accentColor}" />`,
+      `  <text x="${width - 158}" y="90" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="22" fill="${accentText}">${escapeXml(badgeText)}</text>`
+    );
+  }
 
   if (visiblePledges.length === 0) {
+    const emptyY = headerHeight + Math.round((height - headerHeight - footerHeight) / 2);
     parts.push(
-      `  <text x="${width / 2}" y="${headerHeight + 240}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="500" font-size="28" fill="${subTextColor}">No visible pledges recorded in this session yet.</text>`
+      `  <text x="${width / 2}" y="${emptyY}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="500" font-size="28" fill="${subTextColor}">No visible pledges recorded in this session yet.</text>`
     );
   } else {
-    visiblePledges.forEach((pledge, idx) => {
+    const cells = visiblePledges.map((pledge, index) => ({ pledge, index, placement: undefined as ReturnType<typeof computeCollagePlacements>[number] | undefined }));
+    if (collage) {
+      for (let start = 0; start < cells.length; start += perPage) {
+        const page = cells.slice(start, start + perPage);
+        const placements = computeCollagePlacements(page.map(({ pledge }) => pledge.id), cols, rows);
+        page.forEach((cell, index) => { cell.placement = placements[index]; });
+      }
+      cells.sort((left, right) => (left.placement?.zIndex ?? 0) - (right.placement?.zIndex ?? 0));
+    }
+    cells.forEach(({ pledge, index: idx, placement }) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
       const cellX = padX + col * (cellWidth + gapX);
       const cellY = headerHeight + padY + row * (cellHeight + gapY);
 
-      parts.push(
-        `  <rect x="${cellX.toFixed(1)}" y="${cellY.toFixed(1)}" width="${cellWidth.toFixed(1)}" height="${cellHeight}" rx="20" fill="${cardBg}" stroke="${borderColor}" stroke-width="1.5" />`,
-        `  <rect x="${(cellX + 16).toFixed(1)}" y="${(cellY + 14).toFixed(1)}" width="${(cellWidth - 32).toFixed(1)}" height="156" rx="14" fill="#FFFFFF" stroke="${borderColor}" stroke-opacity="0.35" stroke-width="1" />`
-      );
-
-      // Fit signature paths cleanly inside the white paper signature inset
-      const sigBoxX = cellX + 24;
-      const sigBoxY = cellY + 20;
-      const sigBoxW = cellWidth - 48;
-      const sigBoxH = 144;
-
-      const vb = parseViewBox(pledge.signature_strokes.viewBox);
-      const scale = Math.min(sigBoxW / vb.width, sigBoxH / vb.height);
-      const renderedW = vb.width * scale;
-      const renderedH = vb.height * scale;
-      const offsetX = sigBoxX + (sigBoxW - renderedW) / 2 - vb.x * scale;
-      const offsetY = sigBoxY + (sigBoxH - renderedH) / 2 - vb.y * scale;
-
-      parts.push(
-        `  <g transform="translate(${offsetX.toFixed(2)}, ${offsetY.toFixed(2)}) scale(${scale.toFixed(5)})">`
-      );
-      for (const d of pledge.signature_strokes.paths) {
-        parts.push(`    <path d="${d}" fill="#111827" />`);
+      if (placement) {
+        const boardWidth = width - 2 * padX;
+        const boardHeight = rows * cellHeight + (rows - 1) * gapY;
+        const centerX = padX + boardWidth * placement.leftPercent / 100;
+        const centerY = headerHeight + padY + Math.floor(idx / perPage) * (boardHeight + gapY)
+          + boardHeight * placement.topPercent / 100;
+        const scaleX = boardWidth * placement.widthPercent / 100 / cellWidth * placement.scale;
+        const scaleY = boardHeight * placement.heightPercent / 100 / cellHeight * placement.scale;
+        parts.push(`  <g transform="translate(${centerX} ${centerY}) rotate(${placement.rotationDeg}) scale(${scaleX} ${scaleY}) translate(${-cellX - cellWidth / 2} ${-cellY - cellHeight / 2})">`);
       }
-      parts.push(`  </g>`);
 
-      // Subtle signature baseline divider
-      const lineY = cellY + 184;
-      parts.push(
-        `  <line x1="${(cellX + 36).toFixed(1)}" y1="${lineY}" x2="${(cellX + cellWidth - 36).toFixed(1)}" y2="${lineY}" stroke="${borderColor}" stroke-width="1" stroke-opacity="0.6" />`
-      );
+      const displayName = session.show_pledge_names && pledge.name ? pledge.name.toUpperCase() : '';
+      const displayOrg = pledge.organization ?? '';
+      const hasLabel = Boolean(displayName || displayOrg);
 
-      const centerX = cellX + cellWidth / 2;
-      const displayName = pledge.name.toUpperCase();
-      parts.push(
-        `  <text x="${centerX.toFixed(1)}" y="${cellY + 212}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${inkColor}">${escapeXml(truncateText(displayName, 28))}</text>`
-      );
+      let sigBoxX = cellX + 12;
+      let sigBoxY = cellY + 12;
+      let sigBoxW = cellWidth - 24;
+      let sigBoxH = hasLabel ? (displayName && displayOrg ? 168 : 192) : cellHeight - 24;
+      let sigInk = inkColor;
 
-      if (pledge.organization) {
+      if (!session.floating_signatures) {
+        const insetH = hasLabel ? 156 : cellHeight - 28;
         parts.push(
-          `  <text x="${centerX.toFixed(1)}" y="${cellY + 234}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="400" font-size="13.5" fill="${subTextColor}">${escapeXml(truncateText(pledge.organization, 34))}</text>`
+          `  <rect x="${cellX.toFixed(1)}" y="${cellY.toFixed(1)}" width="${cellWidth.toFixed(1)}" height="${cellHeight}" rx="20" fill="${cardBg}" stroke="${borderColor}" stroke-width="1.5" />`,
+          `  <rect x="${(cellX + 16).toFixed(1)}" y="${(cellY + 14).toFixed(1)}" width="${(cellWidth - 32).toFixed(1)}" height="${insetH}" rx="14" fill="#FFFFFF" stroke="${borderColor}" stroke-opacity="0.35" stroke-width="1" />`
+        );
+        sigBoxX = cellX + 24;
+        sigBoxY = cellY + 20;
+        sigBoxW = cellWidth - 48;
+        sigBoxH = insetH - 12;
+        sigInk = '#111827';
+      }
+
+      parts.push(fitSignatureSvg(pledge.signature_strokes, {
+        x: sigBoxX, y: sigBoxY, width: sigBoxW, height: sigBoxH,
+      }, sigInk));
+
+      if (!session.floating_signatures && hasLabel) {
+        const lineY = cellY + 184;
+        parts.push(
+          `  <line x1="${(cellX + 36).toFixed(1)}" y1="${lineY}" x2="${(cellX + cellWidth - 36).toFixed(1)}" y2="${lineY}" stroke="${borderColor}" stroke-width="1" stroke-opacity="0.6" />`
         );
       }
+
+      const centerX = cellX + cellWidth / 2;
+      if (displayName && displayOrg) {
+        parts.push(
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 212}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${inkColor}">${escapeXml(truncateText(displayName, 28))}</text>`,
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 234}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="400" font-size="13.5" fill="${subTextColor}">${escapeXml(truncateText(displayOrg, 34))}</text>`
+        );
+      } else if (displayName) {
+        parts.push(
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 220}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${inkColor}">${escapeXml(truncateText(displayName, 28))}</text>`
+        );
+      } else if (displayOrg) {
+        parts.push(
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 220}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="500" font-size="14" fill="${subTextColor}">${escapeXml(truncateText(displayOrg, 34))}</text>`
+        );
+      }
+      if (placement) parts.push('  </g>');
     });
   }
 
@@ -437,7 +499,7 @@ export function generateWallPosterSvg(
 }
 
 export function generateWallPosterPng(
-  session: SessionPublic,
+  session: SessionPublic | SessionAdmin,
   visiblePledges: PledgeRecord[],
   theme: ThemeMode
 ): Buffer {
@@ -446,13 +508,12 @@ export function generateWallPosterPng(
 }
 
 export async function generateWallPosterPdf(
-  session: SessionPublic,
+  session: SessionPublic | SessionAdmin,
   visiblePledges: PledgeRecord[],
   theme: ThemeMode
 ): Promise<Buffer> {
-  const cols = Math.max(2, Math.min(8, session.grid_columns || 5));
-  const rows = Math.max(1, Math.min(6, session.grid_rows || 3));
-  const perPage = cols * rows;
+  visiblePledges = visiblePledges.filter(isVisiblePledge);
+  const { rows, cols, perPage } = computeWallGridGeometry(visiblePledges.length, session);
 
   const chunks: PledgeRecord[][] = [];
   if (visiblePledges.length === 0) {
@@ -468,7 +529,7 @@ export async function generateWallPosterPdf(
   pdfDoc.setCreator('WallWishes');
 
   for (const chunk of chunks) {
-    const pageSvg = generateWallPosterSvg(session, chunk, theme, { fixedRows: rows });
+    const pageSvg = generateWallPosterSvg(session, chunk, theme, { fixedRows: rows, fixedCols: cols });
     const pngBuffer = renderSvgToPng(pageSvg, 2400);
     const pngImage = await pdfDoc.embedPng(pngBuffer);
     const { width, height } = pngImage.size();
@@ -483,4 +544,61 @@ export async function generateWallPosterPdf(
 
   const bytes = await pdfDoc.save();
   return Buffer.from(bytes);
+}
+
+type ExportInput = {
+  session: SessionPublic | SessionAdmin;
+  pledges: PledgeRecord[];
+  theme: ThemeMode;
+};
+
+const exportFormats = {
+  csv: {
+    contentType: 'text/csv; charset=utf-8',
+    suffix: () => 'pledges.csv',
+    render: ({ pledges }: ExportInput) => generateCsv(pledges),
+  },
+  xlsx: {
+    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    suffix: () => 'pledges.xlsx',
+    render: ({ session, pledges }: ExportInput) => generateExcel(session, pledges, { embedSignatures: false }),
+  },
+  'xlsx-images': {
+    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    suffix: () => 'pledges-with-signatures.xlsx',
+    render: ({ session, pledges }: ExportInput) => generateExcel(session, pledges, { embedSignatures: true }),
+  },
+  zip: {
+    contentType: 'application/zip',
+    suffix: () => 'bundle.zip',
+    render: ({ session, pledges }: ExportInput) => generateZipBundle(session, pledges),
+  },
+  'poster-svg': {
+    contentType: 'image/svg+xml; charset=utf-8',
+    suffix: (theme: ThemeMode) => `wall-${theme}.svg`,
+    render: ({ session, pledges, theme }: ExportInput) => Buffer.from(generateWallPosterSvg(session, pledges, theme)),
+  },
+  'poster-png': {
+    contentType: 'image/png',
+    suffix: (theme: ThemeMode) => `wall-${theme}.png`,
+    render: ({ session, pledges, theme }: ExportInput) => generateWallPosterPng(session, pledges, theme),
+  },
+  'poster-pdf': {
+    contentType: 'application/pdf',
+    suffix: (theme: ThemeMode) => `wall-${theme}.pdf`,
+    render: ({ session, pledges, theme }: ExportInput) => generateWallPosterPdf(session, pledges, theme),
+  },
+} as const;
+
+export async function buildSessionExport(
+  session: ExportInput['session'], pledges: PledgeRecord[], format: string, theme: ThemeMode
+) {
+  if (!Object.hasOwn(exportFormats, format)) return null;
+  const { contentType, suffix, render } = exportFormats[format as keyof typeof exportFormats];
+  const slug = session.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  return {
+    contentType,
+    filename: `${slug || 'wallwishes'}-${session.id}-${suffix(theme)}`,
+    data: await render({ session, pledges, theme }),
+  };
 }

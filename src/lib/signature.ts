@@ -190,10 +190,6 @@ export function buildStandaloneSignatureSvg(
   ].join('\n');
 }
 
-export function recolorSignatureSvg(svg: string, inkColor: string): string {
-  return svg.replace(/fill="currentColor"/g, `fill="${inkColor}"`);
-}
-
 export function parseViewBox(viewBox: string): {
   x: number;
   y: number;

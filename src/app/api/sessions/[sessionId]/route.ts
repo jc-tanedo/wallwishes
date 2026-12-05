@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
-import { requireSessionAndAdmin } from '@/lib/api-helpers';
-import { deleteSession, getSession, getSessionCounts, updateSession } from '@/lib/db';
-import { publishSessionEvent } from '@/lib/events';
+import { requireSessionAndAdmin, readRouteJson, privateRoute } from '@/lib/route-guard';
+import { sessionCore } from '@/lib/session-core';
 import { archiveSessionSchema, updateSessionSchema } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -11,24 +10,33 @@ const sessionPatchSchema = updateSessionSchema.merge(archiveSessionSchema.partia
 
 type RouteContext = { params: Promise<{ sessionId: string }> };
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   const { sessionId } = await context.params;
-  const session = await getSession(sessionId);
+  if (request.headers.has('x-admin-token') || new URL(request.url).searchParams.get('scope') === 'admin') {
+    const auth = await requireSessionAndAdmin(sessionId, request);
+    if (auth.error) return auth.error;
+    return NextResponse.json({
+      session: auth.session,
+      counts: await sessionCore.public.getSessionCounts(sessionId),
+    }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+  const session = await sessionCore.public.getSession(sessionId);
   if (!session) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });
   }
-  const counts = await getSessionCounts(sessionId);
+  const counts = await sessionCore.public.getSessionCounts(sessionId);
   return NextResponse.json({ session, counts });
 }
 
-export async function PATCH(request: Request, context: RouteContext) {
+async function handlePATCH(request: Request, context: RouteContext) {
   const { sessionId } = await context.params;
   const auth = await requireSessionAndAdmin(sessionId, request);
   if (auth.error) return auth.error;
 
   try {
-    const body = await request.json();
-    const parsed = sessionPatchSchema.safeParse(body);
+    const body = await readRouteJson(request, 'session');
+    if (!body.ok) return Response.json({ error: body.error }, { status: body.status });
+    const parsed = sessionPatchSchema.safeParse(body.data);
     if (!parsed.success) {
       return NextResponse.json(
         {
@@ -39,12 +47,11 @@ export async function PATCH(request: Request, context: RouteContext) {
       );
     }
 
-    const updated = await updateSession(sessionId, parsed.data);
+    const updated = await auth.organizer.updateSession(parsed.data);
     if (!updated) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
-    publishSessionEvent(sessionId, { type: 'session:updated', session: updated });
     return NextResponse.json({ session: updated });
   } catch (error) {
     return NextResponse.json(
@@ -54,14 +61,17 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
-export async function DELETE(request: Request, context: RouteContext) {
+async function handleDELETE(request: Request, context: RouteContext) {
   const { sessionId } = await context.params;
   const auth = await requireSessionAndAdmin(sessionId, request);
   if (auth.error) return auth.error;
 
-  const deleted = await deleteSession(sessionId);
+  const deleted = await auth.organizer.deleteSession();
   if (!deleted) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });
   }
   return NextResponse.json({ deleted: true });
 }
+
+export const PATCH = privateRoute(handlePATCH);
+export const DELETE = privateRoute(handleDELETE);

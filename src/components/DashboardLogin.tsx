@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 import { LoadingIndicator } from 'm3-expressive-react';
-import { ArrowRight, Eye, EyeOff, PenLine } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, HelpCircle, PenLine } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAppTheme } from './AppThemeProvider';
 import { ThemeToggle } from './ThemeToggle';
@@ -47,7 +48,14 @@ export function DashboardLogin({ configured }: { configured: boolean }) {
       data-mode={mode}
       className="group relative grid min-h-[100svh] place-items-center overflow-hidden bg-[#fafafa] px-5 py-20 text-[#121216] data-[mode=dark]:bg-[#101115] data-[mode=dark]:text-[#f7f7f8]"
     >
-      <div className="absolute right-5 top-5 sm:right-8">
+      <div className="absolute right-5 top-5 flex items-center gap-2 sm:right-8">
+        <Link
+          href="/help"
+          className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#dedee3] bg-white px-3.5 text-xs font-semibold text-[#121216] transition-colors hover:bg-[#f2f2f5] group-data-[mode=dark]:border-[#3c3d46] group-data-[mode=dark]:bg-[#22232a] group-data-[mode=dark]:text-[#f7f7f8] group-data-[mode=dark]:hover:bg-[#2c2d36]"
+        >
+          <HelpCircle aria-hidden="true" className="h-4 w-4" />
+          <span>Help &amp; Guide</span>
+        </Link>
         <ThemeToggle variant="outlined" />
       </div>
 

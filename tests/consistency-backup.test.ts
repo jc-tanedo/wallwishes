@@ -1,0 +1,147 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { BACKUP_IMPORT_BATCH_SIZE, insertPledgesBatch } from '@/lib/db';
+import { DEFAULT_FIELDS_CONFIG, MAX_BACKUP_PLEDGES, sessionBackupSchema } from '@/lib/types';
+
+function makeValidBackupPledge(idx: number) {
+  return {
+    name: `  Guest ${idx}  `,
+    organization: idx % 2 === 0 ? `  Org ${idx}  ` : null,
+    email: `guest${idx}@example.com`,
+    phone: null,
+    message: `  Note ${idx}  `,
+    paths: [`M ${idx} 10 L ${idx + 20} 40`],
+    created_at: `2026-12-05T10:0${idx}:00.000Z`,
+    is_hidden: idx % 2 === 1,
+  };
+}
+
+function makeBackupHeader() {
+  return {
+    format: 'wallwishes-session' as const,
+    version: 1 as const,
+    session: {
+      title: 'Summit Backup',
+      subtitle: '',
+      pledge_statement: 'Join us',
+      seed_color: '#4A3B8C',
+      default_theme: 'light' as const,
+      kiosk_reset_seconds: 5,
+      grid_columns: 5,
+      grid_rows: 3,
+      page_interval_seconds: 10,
+      spotlight_seconds: 5,
+      floating_signatures: true,
+      show_showcase_header: false,
+      show_pledge_names: true,
+      showcase_background: null,
+      fields_config: DEFAULT_FIELDS_CONFIG,
+    },
+  };
+}
+
+describe('Backup pledge limit and batched DB import', () => {
+  it('enforces MAX_BACKUP_PLEDGES on sessionBackupSchema', () => {
+    assert.equal(MAX_BACKUP_PLEDGES, 10_000);
+    assert.equal(BACKUP_IMPORT_BATCH_SIZE, 200);
+
+    const validResult = sessionBackupSchema.safeParse({
+      ...makeBackupHeader(),
+      pledges: [makeValidBackupPledge(0)],
+    });
+    assert.equal(validResult.success, true);
+
+    const dummyPledge = makeValidBackupPledge(0);
+    const oversizedPledges = Array.from({ length: MAX_BACKUP_PLEDGES + 1 }, () => dummyPledge);
+    const rejected = sessionBackupSchema.safeParse({
+      ...makeBackupHeader(),
+      pledges: oversizedPledges,
+    });
+    assert.equal(rejected.success, false);
+    if (!rejected.success) {
+      assert.match(rejected.error.issues[0]?.message ?? '', /10,000/);
+    }
+  });
+
+  it('insertPledgesBatch executes 0 queries when pledges array is empty', async () => {
+    const calls: Array<{ sql: string; params: unknown[] | undefined }> = [];
+    const fakeDb = {
+      async query(sql: string, params?: unknown[]) {
+        calls.push({ sql, params });
+        return { rows: [] };
+      },
+    };
+
+    await insertPledgesBatch(fakeDb, 'sess1234', [], 2);
+    assert.equal(calls.length, 0);
+  });
+
+  it('insertPledgesBatch batches multi-row INSERTs, preserves order, trims strings, and embeds SVGs', async () => {
+    const calls: Array<{ sql: string; params: unknown[] | undefined }> = [];
+    const fakeDb = {
+      async query(sql: string, params?: unknown[]) {
+        calls.push({ sql, params });
+        return { rows: [] };
+      },
+    };
+
+    const fivePledges = Array.from({ length: 5 }, (_, idx) => makeValidBackupPledge(idx));
+    await insertPledgesBatch(fakeDb, 'sess1234', fivePledges, 2);
+
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].params?.length, 24);
+    assert.equal(calls[1].params?.length, 24);
+    assert.equal(calls[2].params?.length, 12);
+
+    for (const call of calls) {
+      assert.match(call.sql, /^INSERT INTO pledges\b/);
+    }
+
+    // Check first row params: [id, session_id, name, org, email, phone, msg, svg, strokesJson, is_hidden, created_at]
+    const firstRow = calls[0].params!;
+    assert.equal(firstRow[1], 'sess1234');
+    assert.equal(firstRow[2], 'Guest 0');
+    assert.equal(firstRow[3], 'Org 0');
+    assert.equal(firstRow[4], 'guest0@example.com');
+    assert.equal(firstRow[5], null);
+    assert.equal(firstRow[6], 'Note 0');
+    assert.match(String(firstRow[7]), /<svg /);
+    assert.doesNotThrow(() => JSON.parse(String(firstRow[8])));
+    assert.equal(firstRow[9], 0);
+    assert.equal(firstRow[10], '2026-12-05T10:00:00.000Z');
+    assert.equal(firstRow[11], 'approved');
+
+    // Second row (index 1) has is_hidden=true -> 1
+    assert.equal(firstRow[14], 'Guest 1');
+    assert.equal(firstRow[21], 1);
+    assert.equal(firstRow[22], '2026-12-05T10:01:00.000Z');
+    assert.equal(firstRow[23], 'approved');
+
+    // Third batch contains fifth pledge (index 4)
+    const lastRow = calls[2].params!;
+    assert.equal(lastRow[2], 'Guest 4');
+    assert.equal(lastRow[10], '2026-12-05T10:04:00.000Z');
+    assert.equal(lastRow[11], 'approved');
+  });
+
+  it('insertPledgesBatch throws before executing SQL when signature paths are invalid', async () => {
+    const calls: Array<{ sql: string; params: unknown[] | undefined }> = [];
+    const fakeDb = {
+      async query(sql: string, params?: unknown[]) {
+        calls.push({ sql, params });
+        return { rows: [] };
+      },
+    };
+
+    const badPledge = {
+      ...makeValidBackupPledge(0),
+      paths: ['<script>alert(1)</script>'],
+    };
+
+    await assert.rejects(
+      () => insertPledgesBatch(fakeDb, 'sess1234', [badPledge], 2),
+      /invalid SVG path characters/i
+    );
+    assert.equal(calls.length, 0);
+  });
+});

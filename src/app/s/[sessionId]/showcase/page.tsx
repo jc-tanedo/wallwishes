@@ -1,29 +1,34 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, IconButton, LoadingIndicator, Tooltip } from 'm3-expressive-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Button, IconButton, LinearProgressIndicator, LoadingIndicator, Tooltip } from 'm3-expressive-react';
 import {
   ArrowLeft,
+  Award,
   ChevronLeft,
   ChevronRight,
   Maximize2,
+  MessageSquareQuote,
   Minimize2,
   Pause,
   Play,
   QrCode,
   Sparkles,
+  Target,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import QRCode from 'qrcode';
 import { AnimatedSignature } from '@/components/AnimatedSignature';
-import { useAppTheme } from '@/components/AppThemeProvider';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ShowcaseBackgroundLayer } from '@/components/ShowcaseBackgroundLayer';
-import { saveRecentSession } from '@/lib/recent-sessions';
-import type { PledgeRecord, SessionPublic } from '@/lib/types';
-import { buildPublicUrl, withBasePath } from '@/lib/url';
+import { computeGoalProgress } from '@/lib/engagement';
+import { useWallScreen } from '@/lib/live-session/react';
+import { wallCollagePage } from '@/lib/live-session/wall';
+import { computeWallGridGeometry } from '@/lib/wall-layout';
+import type { PledgePublic } from '@/lib/types';
+import { buildPublicUrl } from '@/lib/url';
 
 function measureSignature(container: HTMLElement | null | undefined) {
   const svg = container?.querySelector('svg');
@@ -53,7 +58,7 @@ interface ShowcaseGrid {
 
 interface SpotlightLanding {
   grid: ShowcaseGrid;
-  pledge: PledgeRecord;
+  pledge: PledgePublic;
   from: SignaturePosition;
   to: SignaturePosition;
 }
@@ -61,33 +66,20 @@ interface SpotlightLanding {
 export default function ShowcaseWallPage() {
   const params = useParams<{ sessionId: string }>();
   const sessionId = params.sessionId;
-  const { mode, setMode, setSeedColor } = useAppTheme();
   const reduceMotion = useReducedMotion();
-
-  const [session, setSession] = useState<SessionPublic | null>(null);
-  const [pledges, setPledges] = useState<PledgeRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
-
-  const [currentPage, setCurrentPage] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
+  const {
+    theme: mode, session, pledges, loading, notFound, connectionStatus, activeSpotlight,
+    spotlightReady, landingId, highlightedId, page: currentPage, paused: isPaused,
+    celebration, tickerIndex, actions,
+  } = useWallScreen(sessionId);
+  const { setPage: setCurrentPage, setPaused, finishSpotlight, finishLanding } = actions;
   const [showQrBadge, setShowQrBadge] = useState(false);
-  const [kioskQrUrl, setKioskQrUrl] = useState<string>('');
+  const [kioskQrUrl, setKioskQrUrl] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [connectionStatus, setConnectionStatus] = useState<
-    'connecting' | 'live' | 'reconnecting'
-  >('connecting');
-
-  // Spotlight FIFO queue
-  const [spotlightQueue, setSpotlightQueue] = useState<PledgeRecord[]>([]);
-  const [activeSpotlight, setActiveSpotlight] = useState<PledgeRecord | null>(null);
-  const [landing, setLanding] = useState<SpotlightLanding | null>(null);
+  const [landingMeasurement, setLandingMeasurement] = useState<SpotlightLanding | null>(null);
+  const landing = landingMeasurement?.pledge.id === landingId ? landingMeasurement : null;
   const spotlightSignatureRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
-  const gridLayoutRef = useRef<ShowcaseGrid>(null);
-  const [highlightedId, setHighlightedId] = useState<string | null>(null);
-
-  // Auto-hiding floating HUD
   const [hudVisible, setHudVisible] = useState(true);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -106,55 +98,6 @@ export default function ShowcaseWallPage() {
     };
   }, [revealHud]);
 
-  const fetchInitialState = useCallback(async () => {
-    try {
-      const [sessRes, pledgesRes] = await Promise.all([
-        fetch(withBasePath(`/api/sessions/${sessionId}`)),
-        fetch(withBasePath(`/api/sessions/${sessionId}/pledges`)),
-      ]);
-
-      if (sessRes.status === 404) {
-        setNotFound(true);
-        setLoading(false);
-        return;
-      }
-
-      const sessJson = await sessRes.json();
-      const pledgesJson = await pledgesRes.json();
-
-      if (sessRes.ok && sessJson.session) {
-        const loaded: SessionPublic = sessJson.session;
-        setSession(loaded);
-        setSeedColor(loaded.seed_color);
-        try {
-          if (!window.localStorage.getItem('wallwishes-theme-mode')) {
-            setMode(loaded.default_theme, false);
-          }
-        } catch {
-          setMode(loaded.default_theme, false);
-        }
-        saveRecentSession({
-          sessionId: loaded.id,
-          title: loaded.title,
-          seedColor: loaded.seed_color,
-          lastVisitedAt: new Date().toISOString(),
-        });
-      }
-
-      if (pledgesRes.ok && Array.isArray(pledgesJson.pledges)) {
-        setPledges(pledgesJson.pledges);
-      }
-    } catch {
-      // Keep retrying on reconnect/interval
-    } finally {
-      setLoading(false);
-    }
-  }, [sessionId, setMode, setSeedColor]);
-
-  useEffect(() => {
-    void fetchInitialState();
-  }, [fetchInitialState]);
-
   // Generate Kiosk QR when needed
   useEffect(() => {
     if (!session || typeof window === 'undefined') return;
@@ -168,188 +111,33 @@ export default function ShowcaseWallPage() {
       .catch(() => {});
   }, [session]);
 
-  // SSE subscription + periodic 30s fallback resync
-  useEffect(() => {
-    if (!sessionId) return;
-    let hasConnectedOnce = false;
-    const es = new EventSource(withBasePath(`/api/sessions/${sessionId}/events`));
-
-    es.onopen = () => {
-      setConnectionStatus('live');
-      if (hasConnectedOnce) {
-        void fetchInitialState();
-      }
-      hasConnectedOnce = true;
-    };
-
-    es.onerror = () => {
-      setConnectionStatus('reconnecting');
-    };
-
-    const onCreated = (ev: MessageEvent) => {
-      try {
-        const { pledge } = JSON.parse(ev.data) as { pledge: PledgeRecord };
-        if (!pledge || pledge.is_hidden) return;
-
-        setPledges((prev) => prev.some((p) => p.id === pledge.id) ? prev : [...prev, pledge]);
-
-        setSpotlightQueue((q) => [...q, pledge]);
-      } catch {
-        // Ignore malformed event
-      }
-    };
-
-    const onUpdated = (ev: MessageEvent) => {
-      try {
-        const { pledge } = JSON.parse(ev.data) as { pledge: PledgeRecord };
-        if (!pledge) return;
-        if (pledge.is_hidden) {
-          setSpotlightQueue((q) => q.filter((p) => p.id !== pledge.id));
-          setActiveSpotlight((curr) => (curr?.id === pledge.id ? null : curr));
-          setLanding((curr) => (curr?.pledge.id === pledge.id ? null : curr));
-        }
-        setPledges((prev) => {
-          const without = prev.filter((p) => p.id !== pledge.id);
-          if (pledge.is_hidden) return without;
-          return [...without, pledge].sort((a, b) =>
-            a.created_at.localeCompare(b.created_at)
-          );
-        });
-      } catch {
-        // Ignore
-      }
-    };
-
-    const onDeleted = (ev: MessageEvent) => {
-      try {
-        const { pledgeId } = JSON.parse(ev.data) as { pledgeId: string };
-        setSpotlightQueue((q) => q.filter((p) => p.id !== pledgeId));
-        setActiveSpotlight((curr) => (curr?.id === pledgeId ? null : curr));
-        setLanding((curr) => (curr?.pledge.id === pledgeId ? null : curr));
-        setPledges((prev) => prev.filter((p) => p.id !== pledgeId));
-      } catch {
-        // Ignore
-      }
-    };
-
-    const onSpotlight = (ev: MessageEvent) => {
-      try {
-        const { pledge } = JSON.parse(ev.data) as { pledge: PledgeRecord };
-        if (!pledge) return;
-        setSpotlightQueue((q) => [...q, pledge]);
-      } catch {
-        // Ignore
-      }
-    };
-
-    const onSessionUpdated = (ev: MessageEvent) => {
-      try {
-        const { session: updated } = JSON.parse(ev.data) as { session: SessionPublic };
-        if (updated) {
-          setSession(updated);
-          setSeedColor(updated.seed_color);
-        }
-      } catch {
-        // Ignore
-      }
-    };
-
-    es.addEventListener('pledge:created', onCreated);
-    es.addEventListener('pledge:updated', onUpdated);
-    es.addEventListener('pledge:deleted', onDeleted);
-    es.addEventListener('pledge:spotlight', onSpotlight);
-    es.addEventListener('session:updated', onSessionUpdated);
-
-    const resyncTimer = setInterval(() => {
-      void fetchInitialState();
-    }, 30_000);
-
-    return () => {
-      clearInterval(resyncTimer);
-      es.removeEventListener('pledge:created', onCreated);
-      es.removeEventListener('pledge:updated', onUpdated);
-      es.removeEventListener('pledge:deleted', onDeleted);
-      es.removeEventListener('pledge:spotlight', onSpotlight);
-      es.removeEventListener('session:updated', onSessionUpdated);
-      es.close();
-    };
-  }, [sessionId, fetchInitialState, setSeedColor]);
-
-  const maxColumns = Math.max(2, Math.min(8, session?.grid_columns ?? 5));
-  const configuredRows = Math.max(1, Math.min(6, session?.grid_rows ?? 3));
-  // Hold the landing tile in place if more pledges arrive during the animation.
-  const grid: ShowcaseGrid = landing?.grid ?? {
-    cols: Math.min(maxColumns, Math.max(2, Math.ceil(pledges.length / configuredRows))),
-    rows: configuredRows,
-    pledgeCount: pledges.length,
-  };
-  gridLayoutRef.current = grid;
+  const grid = useMemo(() => landing?.grid ?? computeWallGridGeometry(pledges.length, session),
+    [landing, pledges.length, session]);
   const { cols, rows, pledgeCount } = grid;
   const perPage = cols * rows;
   const spotlightSeconds = session?.spotlight_seconds ?? 5;
-  const spotlightInProgress = Boolean(activeSpotlight || landing);
-  const activePledgeId = activeSpotlight?.id;
-  const spotlightIndex = activePledgeId
-    ? pledges.findIndex((pledge) => pledge.id === activePledgeId)
-    : -1;
+  const spotlightInProgress = Boolean(activeSpotlight || landingId);
 
-  useEffect(() => {
-    if (spotlightInProgress || spotlightQueue.length === 0) return;
-
-    const [next, ...rest] = spotlightQueue;
-    setSpotlightQueue(rest);
-    setHighlightedId(null);
-    setActiveSpotlight(next);
-  }, [spotlightInProgress, spotlightQueue]);
-
-  useEffect(() => {
-    if (spotlightIndex >= 0) setCurrentPage(Math.floor(spotlightIndex / perPage));
-  }, [spotlightIndex, perPage]);
-
-  // Keep the dismissal timer in sync with the progress bar and independent of queue arrivals.
-  useEffect(() => {
-    if (!activeSpotlight) return;
-
-    const timer = setTimeout(() => {
-      const selector = `[data-signature-id="${CSS.escape(activeSpotlight.id)}"]`;
-      const tile = gridRef.current?.querySelector<HTMLElement>(selector);
-      const from = reduceMotion ? null : measureSignature(spotlightSignatureRef.current);
-      const to = from ? measureSignature(tile) : null;
-      const grid = gridLayoutRef.current;
-      if (from && to && grid) {
-        setLanding({ pledge: activeSpotlight, from, to, grid });
-      } else {
-        setHighlightedId(activeSpotlight.id);
-      }
-      setActiveSpotlight(null);
-    }, spotlightSeconds * 1000);
-
-    return () => clearTimeout(timer);
-  }, [activeSpotlight, reduceMotion, spotlightSeconds]);
-
-  useEffect(() => {
-    if (!highlightedId) return;
-    const t = setTimeout(() => setHighlightedId(null), 3500);
-    return () => clearTimeout(t);
-  }, [highlightedId]);
+  useLayoutEffect(() => {
+    if (!activeSpotlight || !spotlightReady) return;
+    const selector = `[data-signature-id="${CSS.escape(activeSpotlight.id)}"]`;
+    const from = reduceMotion ? null : measureSignature(spotlightSignatureRef.current);
+    const to = from ? measureSignature(gridRef.current?.querySelector<HTMLElement>(selector)) : null;
+    if (from && to) setLandingMeasurement({ pledge: activeSpotlight, from, to, grid });
+    finishSpotlight(activeSpotlight.id, Boolean(from && to));
+  }, [activeSpotlight, spotlightReady, reduceMotion, grid, finishSpotlight]);
 
   const totalPages = Math.max(1, Math.ceil(pledgeCount / perPage));
   const safePage = Math.min(currentPage, totalPages - 1);
-
   const visibleSlice = useMemo(() => {
     const start = safePage * perPage;
     return pledges.slice(start, start + perPage);
   }, [pledges, safePage, perPage]);
 
-  // Auto-paginate between grid pages
-  useEffect(() => {
-    if (totalPages <= 1 || isPaused || spotlightInProgress) return;
-    const intervalMs = (session?.page_interval_seconds ?? 10) * 1000;
-    const id = setInterval(() => {
-      setCurrentPage((prev) => (prev + 1) % totalPages);
-    }, intervalMs);
-    return () => clearInterval(id);
-  }, [totalPages, isPaused, spotlightInProgress, session?.page_interval_seconds]);
+  const collagePlacements = session?.engagement_config.wall_layout === 'collage'
+    ? wallCollagePage(visibleSlice, grid) : [];
+  const tickerPledges = pledges.filter((p) => Boolean(p.message?.trim()));
+  const tickerEnabled = Boolean(session?.engagement_config.show_message_ticker && tickerPledges.length > 0);
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -397,8 +185,14 @@ export default function ShowcaseWallPage() {
     floating_signatures: floatingSignatures,
     show_showcase_header: showShowcaseHeader,
     show_pledge_names: showPledgeNames,
+    engagement_config: engagementConfig,
   } = session;
 
+  const isCollageLayout = engagementConfig.wall_layout === 'collage';
+  const goalProgress = computeGoalProgress(pledges.length, engagementConfig);
+  const activeTickerPledge = tickerEnabled
+    ? tickerPledges[tickerIndex % tickerPledges.length]
+    : null;
   const spotlightName = showPledgeNames && activeSpotlight?.name;
 
   return (
@@ -466,6 +260,31 @@ export default function ShowcaseWallPage() {
 
       {/* Main Signature Grid Wall */}
       <main className="relative flex min-h-0 flex-1 flex-col px-5 py-5 sm:px-10 sm:py-7">
+        {goalProgress.enabled && (
+          <div className="relative z-10 mx-auto mb-4 flex w-full max-w-4xl items-center gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]/90 px-4 py-2.5 shadow-xs backdrop-blur-sm">
+            <div className="flex shrink-0 items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-primary)] sm:text-sm">
+              <Target className="h-4 w-4" />
+              <span>{engagementConfig.goal_label}</span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <LinearProgressIndicator
+                value={goalProgress.ratio}
+                shape="wavy"
+                thickness={6}
+                aria-label={`${engagementConfig.goal_label}: ${goalProgress.percent}%`}
+              />
+            </div>
+            <div className="flex shrink-0 items-center gap-2 font-brand text-xs font-bold sm:text-sm">
+              <span>
+                {goalProgress.current.toLocaleString()} / {goalProgress.target.toLocaleString()}
+              </span>
+              <span className="rounded-full bg-[var(--md-sys-color-primary-container)] px-2.5 py-0.5 text-[var(--md-sys-color-on-primary-container)]">
+                {goalProgress.reached ? 'Goal Reached!' : `${goalProgress.percent}%`}
+              </span>
+            </div>
+          </div>
+        )}
+
         {pledges.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
             <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]">
@@ -482,28 +301,50 @@ export default function ShowcaseWallPage() {
         ) : (
           <AnimatePresence mode="wait">
             <motion.div
-              key={safePage}
+              key={`${safePage}-${engagementConfig.wall_layout}`}
               ref={gridRef}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
               transition={{ duration: 0.35, ease: [0.2, 0, 0, 1] }}
-              style={{
-                gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
-              }}
-              className="grid h-full w-full flex-1 gap-4 sm:gap-6"
+              style={
+                isCollageLayout
+                  ? undefined
+                  : {
+                      gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                      gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+                    }
+              }
+              className={
+                isCollageLayout
+                  ? 'relative h-full w-full flex-1'
+                  : 'grid h-full w-full flex-1 gap-4 sm:gap-6'
+              }
             >
-              {visibleSlice.map((pledge) => {
+              {visibleSlice.map((pledge, idx) => {
                 const isNew = pledge.id === highlightedId;
                 const displayName = showPledgeNames && pledge.name;
+                const placement = isCollageLayout ? collagePlacements[idx] : null;
                 return (
                   <div
                     key={pledge.id}
+                    style={
+                      placement
+                        ? {
+                            position: 'absolute',
+                            left: `${placement.leftPercent}%`,
+                            top: `${placement.topPercent}%`,
+                            width: `${placement.widthPercent}%`,
+                            height: `${placement.heightPercent}%`,
+                            zIndex: isNew ? 15 : placement.zIndex,
+                            transform: `translate(-50%, -50%) rotate(${placement.rotationDeg}deg) scale(${isNew ? placement.scale * 1.04 : placement.scale})`,
+                          }
+                        : undefined
+                    }
                     className={[
                       'flex min-h-0 flex-col justify-between p-3 transition-all duration-500 sm:p-4',
                       floatingSignatures
-                        ? (isNew ? 'scale-[1.04]' : '')
+                        ? (!placement && isNew ? 'scale-[1.04]' : '')
                         : 'rounded-[22px] border bg-[var(--md-sys-color-surface-container-lowest)]',
                       !floatingSignatures && (isNew
                         ? 'border-[var(--md-sys-color-primary)] ring-4 ring-[var(--md-sys-color-primary)]/25 shadow-lg'
@@ -522,7 +363,7 @@ export default function ShowcaseWallPage() {
                         inkColor={floatingSignatures ? 'var(--md-sys-color-on-surface)' : '#111827'}
                         className={[
                           'h-full max-h-full w-full',
-                          (activePledgeId === pledge.id || landing?.pledge.id === pledge.id) && 'opacity-0',
+                          (activeSpotlight?.id === pledge.id || landing?.pledge.id === pledge.id) && 'opacity-0',
                         ].filter(Boolean).join(' ')}
                       />
                     </div>
@@ -546,6 +387,32 @@ export default function ShowcaseWallPage() {
               })}
             </motion.div>
           </AnimatePresence>
+        )}
+
+        {/* Featured Message Quote Ticker */}
+        {activeTickerPledge && (
+          <div className="relative z-10 mx-auto mt-3 flex w-full max-w-3xl shrink-0 items-center justify-center">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTickerPledge.id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.25 }}
+                className="flex w-full items-center gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]/92 px-5 py-2.5 shadow-sm backdrop-blur-md"
+              >
+                <MessageSquareQuote className="h-5 w-5 shrink-0 text-[var(--md-sys-color-primary)]" />
+                <div className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--md-sys-color-on-surface)]">
+                  “{activeTickerPledge.message}”
+                </div>
+                {(showPledgeNames && activeTickerPledge.name) || activeTickerPledge.organization ? (
+                  <div className="shrink-0 text-xs font-semibold text-[var(--md-sys-color-on-surface-variant)]">
+                    — {showPledgeNames && activeTickerPledge.name ? activeTickerPledge.name : activeTickerPledge.organization}
+                  </div>
+                ) : null}
+              </motion.div>
+            </AnimatePresence>
+          </div>
         )}
 
         {/* Pagination Dots Footer */}
@@ -594,6 +461,33 @@ export default function ShowcaseWallPage() {
           </div>
         )}
       </main>
+
+      {/* Milestone Celebration Overlay */}
+      <AnimatePresence>
+        {celebration && (
+          <motion.div
+            initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -24, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -16, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+            className="pointer-events-none fixed top-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3.5 rounded-full border-2 border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] px-6 py-3 text-[var(--md-sys-color-on-primary-container)] shadow-2xl backdrop-blur-md"
+          >
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]">
+              <Award className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="font-brand text-base font-extrabold tracking-tight sm:text-lg">
+                {celebration.isGoalReached
+                  ? `${engagementConfig.goal_label} Reached! (${celebration.target.toLocaleString()} Pledges)`
+                  : `Milestone Reached: ${celebration.count.toLocaleString()} Pledges (${celebration.percent}%)`}
+              </div>
+              <div className="text-xs font-medium opacity-85">
+                Thank you to everyone contributing to {session.title}!
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Spotlight Hero Overlay (Queued Entrance for New Pledges) */}
       <AnimatePresence mode="wait" custom={Boolean(landing)}>
@@ -702,8 +596,8 @@ export default function ShowcaseWallPage() {
           }}
           transition={{ duration: 0.48, ease: [0.4, 0, 0.2, 1], times: [0, 0.45, 1] }}
           onAnimationComplete={() => {
-            setHighlightedId(landing.pledge.id);
-            setLanding(null);
+            finishLanding(landing.pledge.id);
+            setLandingMeasurement(null);
           }}
         >
           <AnimatedSignature strokeData={landing.pledge.signature_strokes} inkColor="currentColor" className="block h-full w-full" />
@@ -738,7 +632,7 @@ export default function ShowcaseWallPage() {
                 variant="tonal"
                 size="sm"
                 aria-label={isPaused ? 'Resume auto-cycle' : 'Pause auto-cycle'}
-                onClick={() => setIsPaused((v) => !v)}
+                onClick={() => setPaused(!isPaused)}
                 icon={isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
               />
             </Tooltip>
@@ -764,10 +658,7 @@ export default function ShowcaseWallPage() {
                 size="sm"
                 aria-label="Replay Latest Spotlight"
                 disabled={pledges.length === 0}
-                onClick={() => {
-                  const last = pledges[pledges.length - 1];
-                  if (last) setSpotlightQueue((q) => [...q, last]);
-                }}
+                onClick={actions.replayLatest}
                 icon={<Sparkles className="h-4 w-4" />}
               />
             </Tooltip>
@@ -783,7 +674,7 @@ export default function ShowcaseWallPage() {
               />
             </Tooltip>
 
-            <ThemeToggle variant="standard" size="sm" />
+            <ThemeToggle variant="standard" size="sm" onChange={actions.changeTheme} />
 
             <Tooltip text={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}>
               <IconButton

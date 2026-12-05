@@ -33,19 +33,36 @@ const PLEDGES_COLUMNS = `
   created_at TEXT NOT NULL
 `;
 
-export function createPostgresPool() {
+/** @returns {boolean} */
+export function isPostgresConfigured() {
+  return Boolean(process.env.DATABASE_URL?.trim() || process.env.PGHOST?.trim());
+}
+
+function resolvePostgresConfig() {
   const connectionString = process.env.DATABASE_URL?.trim() || undefined;
   if (!connectionString && !process.env.PGHOST?.trim()) {
     throw new Error('Set DATABASE_URL or PGHOST to connect to PostgreSQL');
   }
 
-  const pool = new pg.Pool({
+  return {
     connectionString,
     connectionTimeoutMillis: 5000,
+  };
+}
+
+/** @returns {import('pg').Pool} */
+export function createPostgresPool() {
+  const pool = new pg.Pool({
+    ...resolvePostgresConfig(),
     max: Number(process.env.PG_POOL_MAX || 10),
   });
   pool.on('error', (error) => console.error('Idle PostgreSQL connection failed', error));
   return pool;
+}
+
+/** @returns {import('pg').Client} */
+export function createPostgresClient() {
+  return new pg.Client(resolvePostgresConfig());
 }
 
 /** @param {import('pg').Pool} pool */
@@ -54,17 +71,7 @@ export async function initializeSchema(pool) {
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock(727274)');
-    await client.query('CREATE TABLE IF NOT EXISTS sessions (' + SESSIONS_COLUMNS + ')');
-    await client.query(`ALTER TABLE sessions
-      ADD COLUMN IF NOT EXISTS floating_signatures BOOLEAN NOT NULL DEFAULT TRUE,
-      ADD COLUMN IF NOT EXISTS show_showcase_header BOOLEAN NOT NULL DEFAULT FALSE,
-      ADD COLUMN IF NOT EXISTS showcase_background JSONB,
-      ADD COLUMN IF NOT EXISTS show_pledge_names BOOLEAN NOT NULL DEFAULT TRUE,
-      ADD COLUMN IF NOT EXISTS archived_at TEXT`);
-    await client.query('CREATE TABLE IF NOT EXISTS pledges (' + PLEDGES_COLUMNS + ', seq BIGSERIAL)');
-    await client.query(
-      'CREATE INDEX IF NOT EXISTS idx_pledges_session_order ON pledges(session_id, created_at, seq)'
-    );
+    await applySchema(client);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -72,4 +79,24 @@ export async function initializeSchema(pool) {
   } finally {
     client.release();
   }
+}
+
+/** @param {{ query: (sql: string) => Promise<unknown> }} db */
+export async function applySchema(db) {
+  await db.query('CREATE TABLE IF NOT EXISTS sessions (' + SESSIONS_COLUMNS + ')');
+  await db.query(`ALTER TABLE sessions
+    ADD COLUMN IF NOT EXISTS floating_signatures BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS show_showcase_header BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS showcase_background JSONB,
+    ADD COLUMN IF NOT EXISTS show_pledge_names BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS require_moderation BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS kiosk_config JSONB,
+    ADD COLUMN IF NOT EXISTS engagement_config JSONB,
+    ADD COLUMN IF NOT EXISTS archived_at TEXT`);
+  await db.query('CREATE TABLE IF NOT EXISTS pledges (' + PLEDGES_COLUMNS + ', seq BIGSERIAL)');
+  await db.query(`ALTER TABLE pledges
+    ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'approved'`);
+  await db.query(
+    'CREATE INDEX IF NOT EXISTS idx_pledges_session_order ON pledges(session_id, created_at, seq)'
+  );
 }
