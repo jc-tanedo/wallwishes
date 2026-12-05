@@ -1,0 +1,409 @@
+'use client';
+
+import type { Dispatch, SetStateAction } from 'react';
+import { Button, ButtonGroup, Chip, Slider, Switch, TextField } from 'm3-expressive-react';
+import type { EngagementConfig, FieldsConfig, KioskConfig } from '@/lib/types';
+import { DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
+
+export function SessionSafetyFields({ kioskConfig, setKioskConfig, requireModeration, setRequireModeration, customAttractText = false }: {
+  kioskConfig: KioskConfig;
+  setKioskConfig: Dispatch<SetStateAction<KioskConfig>>;
+  requireModeration: boolean;
+  setRequireModeration(value: boolean): void;
+  customAttractText?: boolean;
+}) {
+  return (
+    <>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <label className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4 text-sm font-semibold">
+          <div>
+            <div>Pre-Moderation (Approval Queue)</div>
+            <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
+              Require moderator approval before new pledges show live.
+            </p>
+          </div>
+          <Switch
+            selected={requireModeration}
+            onChange={(_ev, value) => setRequireModeration(value)}
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4 text-sm font-semibold">
+          <div>
+            <div>Kiosk Lock Mode</div>
+            <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
+              Hide QR/screen controls on kiosk stands behind a staff lock.
+            </p>
+          </div>
+          <Switch
+            selected={kioskConfig.lock_enabled}
+            onChange={(_ev, value) =>
+              setKioskConfig((prev) => ({ ...prev, lock_enabled: value }))
+            }
+          />
+        </label>
+      </div>
+
+      {kioskConfig.lock_enabled && (
+        <TextField
+          variant="outlined"
+          label="Staff Unlock PIN (4–8 digits, optional)"
+          maxLength={8}
+          placeholder="Leave blank for 2.5s press-and-hold unlock"
+          supportingText="Optional 4–8 digit numeric PIN. Pair with OS Guided Access / kiosk mode for full browser lockdown."
+          inputProps={{ inputMode: 'numeric' }}
+          value={kioskConfig.unlock_pin}
+          onChange={(e) =>
+            setKioskConfig((prev) => ({ ...prev, unlock_pin: e.target.value }))
+          }
+        />
+      )}
+
+      <div className="flex flex-col gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
+        <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+          <div>
+            <div>Idle Attract Screen</div>
+            <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
+              Clear abandoned inputs and show a full-screen invite after inactivity.
+            </p>
+          </div>
+          <Switch
+            selected={kioskConfig.attract_enabled}
+            onChange={(_ev, value) =>
+              setKioskConfig((prev) => ({ ...prev, attract_enabled: value }))
+            }
+          />
+        </label>
+
+        {kioskConfig.attract_enabled && (
+          <div className="flex flex-col gap-4 pt-1">
+            <div className="space-y-2">
+              <div className="flex justify-between text-sm font-semibold">
+                <span>Idle Timeout</span>
+                <span className="font-mono">{kioskConfig.attract_idle_seconds}s</span>
+              </div>
+              <Slider
+                min={15}
+                max={300}
+                step={5}
+                value={kioskConfig.attract_idle_seconds}
+                onChange={(_ev, val) =>
+                  setKioskConfig((prev) => ({
+                    ...prev,
+                    attract_idle_seconds: Number(val),
+                  }))
+                }
+              />
+            </div>
+
+            {customAttractText && <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <TextField
+                variant="outlined"
+                label="Attract Headline"
+                required
+                maxLength={120}
+                value={kioskConfig.attract_headline}
+                onChange={(e) =>
+                  setKioskConfig((prev) => ({
+                    ...prev,
+                    attract_headline: e.target.value,
+                  }))
+                }
+              />
+              <TextField
+                variant="outlined"
+                label="Attract Subtext"
+                maxLength={240}
+                value={kioskConfig.attract_subtext}
+                onChange={(e) =>
+                  setKioskConfig((prev) => ({
+                    ...prev,
+                    attract_subtext: e.target.value,
+                  }))
+                }
+              />
+            </div>}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function SessionEngagementFields({ engagementConfig, setEngagementConfig, showLayout = true }: {
+  engagementConfig: EngagementConfig;
+  setEngagementConfig: Dispatch<SetStateAction<EngagementConfig>>;
+  showLayout?: boolean;
+}) {
+  return (
+    <>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {showLayout && <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
+          <div>
+            <div className="text-sm font-semibold">Showcase Wall Layout</div>
+            <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+              Choose structured columns or an organic signing collage.
+            </p>
+          </div>
+          <ButtonGroup
+            variant="connected"
+            size="sm"
+            selectionMode="single"
+            selectionRequired
+            value={engagementConfig.wall_layout}
+            onChange={(_ev, val) => {
+              if (val === 'grid' || val === 'collage') {
+                setEngagementConfig((prev) => ({
+                  ...prev,
+                  wall_layout: val,
+                }));
+              }
+            }}
+          >
+            <Button type="button" value="grid" variant="outlined" size="sm">
+              Dynamic Grid
+            </Button>
+            <Button type="button" value="collage" variant="outlined" size="sm">
+              Organic Collage
+            </Button>
+          </ButtonGroup>
+        </div>}
+
+        <label className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4 text-sm font-semibold">
+          <div>
+            <div>Live Message Ticker</div>
+            <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
+              Rotate written guest pledge notes along the bottom of Showcase.
+            </p>
+          </div>
+          <Switch
+            selected={engagementConfig.show_message_ticker}
+            onChange={(_ev, value) =>
+              setEngagementConfig((prev) => ({
+                ...prev,
+                show_message_ticker: value,
+              }))
+            }
+          />
+        </label>
+      </div>
+
+      <div className="flex flex-col gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
+        <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+          <div>
+            <div>Digital Keepsake Card</div>
+            <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
+              Let guests share or download a branded social card with QR phone handoff.
+            </p>
+          </div>
+          <Switch
+            selected={engagementConfig.keepsake_enabled}
+            onChange={(_ev, value) =>
+              setEngagementConfig((prev) => ({
+                ...prev,
+                keepsake_enabled: value,
+              }))
+            }
+          />
+        </label>
+
+        {engagementConfig.keepsake_enabled && (
+          <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-2">
+            <TextField
+              variant="outlined"
+              label="Keepsake Headline"
+              required
+              maxLength={80}
+              value={engagementConfig.keepsake_headline}
+              onChange={(e) =>
+                setEngagementConfig((prev) => ({
+                  ...prev,
+                  keepsake_headline: e.target.value,
+                }))
+              }
+            />
+            <TextField
+              variant="outlined"
+              label="Event Hashtag (optional)"
+              maxLength={48}
+              placeholder="#ClimateSummit26"
+              value={engagementConfig.keepsake_hashtag}
+              onChange={(e) =>
+                setEngagementConfig((prev) => ({
+                  ...prev,
+                  keepsake_hashtag: e.target.value,
+                }))
+              }
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
+        <label className="flex items-center justify-between gap-4 text-sm font-semibold">
+          <div>
+            <div>Pledge Goal Progress Bar</div>
+            <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
+              Show live goal progress on Showcase and celebrate target milestones.
+            </p>
+          </div>
+          <Switch
+            selected={engagementConfig.goal_enabled}
+            onChange={(_ev, value) =>
+              setEngagementConfig((prev) => ({ ...prev, goal_enabled: value }))
+            }
+          />
+        </label>
+
+        {engagementConfig.goal_enabled && (
+          <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-3">
+            <TextField
+              variant="outlined"
+              type="number"
+              label="Target Pledges"
+              inputProps={{ min: 5, max: 100000 }}
+              value={String(engagementConfig.goal_target)}
+              onChange={(e) =>
+                setEngagementConfig((prev) => ({
+                  ...prev,
+                  goal_target: Number(e.target.value) || 5,
+                }))
+              }
+            />
+            <TextField
+              variant="outlined"
+              label="Goal Label"
+              required
+              maxLength={60}
+              value={engagementConfig.goal_label}
+              onChange={(e) =>
+                setEngagementConfig((prev) => ({
+                  ...prev,
+                  goal_label: e.target.value,
+                }))
+              }
+            />
+            <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--md-sys-color-outline-variant)] px-4 py-3 text-sm font-semibold">
+              <span>Milestone Celebrations</span>
+              <Switch
+                selected={engagementConfig.milestones_enabled}
+                onChange={(_ev, value) =>
+                  setEngagementConfig((prev) => ({
+                    ...prev,
+                    milestones_enabled: value,
+                  }))
+                }
+              />
+            </label>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+const intakeLabels = { organization: 'Org / Role', email: 'Email', phone: 'Phone', message: 'Pledge Note' } as const;
+
+export function SessionIntakeFields({ fields, onChange, compact = false }: {
+  fields: FieldsConfig;
+  onChange(key: keyof FieldsConfig, change: Partial<FieldsConfig[keyof FieldsConfig]>): void;
+  compact?: boolean;
+}) {
+  if (compact) return (
+    <div className="flex flex-wrap gap-2">
+      {(Object.keys(intakeLabels) as Array<keyof FieldsConfig>).map((key) => (
+        <Chip key={key} type="button" variant="filter" label={intakeLabels[key]} selected={fields[key].enabled}
+          onChange={() => onChange(key, { enabled: !fields[key].enabled })} />
+      ))}
+    </div>
+  );
+
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {(
+        ['organization', 'email', 'phone', 'message'] as Array<keyof FieldsConfig>
+      ).map((key) => {
+        const field = fields[key];
+        return (
+          <div
+            key={key}
+            className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold capitalize">{key} Field</span>
+              <div className="flex items-center gap-4">
+                <label className="flex items-center gap-2 text-xs">
+                  <span>Enabled</span>
+                  <Switch
+                    selected={field.enabled}
+                    onChange={(_ev, v) => onChange(key, { enabled: v })}
+                  />
+                </label>
+                <label className="flex items-center gap-2 text-xs">
+                  <span>Required</span>
+                  <Switch
+                    selected={field.required}
+                    disabled={!field.enabled}
+                    onChange={(_ev, v) => onChange(key, { required: v })}
+                  />
+                </label>
+              </div>
+            </div>
+            <TextField
+              variant="outlined"
+              label="Field Label"
+              disabled={!field.enabled}
+              value={field.label}
+              onChange={(e) => onChange(key, { label: e.target.value })}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function SessionBrandingFields({ title, subtitle, statement, setDraftTitle, setDraftSubtitle, setDraftStatement, optional = false }: {
+  title: string;
+  subtitle: string;
+  statement: string;
+  setDraftTitle(value: string): void;
+  setDraftSubtitle(value: string): void;
+  setDraftStatement(value: string): void;
+  optional?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <TextField
+          variant="outlined"
+          label={optional ? 'Event Title (Optional)' : 'Event Title'}
+          required={!optional}
+          placeholder={optional ? 'Community Pledge Wall' : undefined}
+          value={title}
+          onChange={(e) => setDraftTitle(e.target.value)}
+        />
+        <TextField
+          variant="outlined"
+          label={optional ? 'Host / Subtitle (Optional)' : 'Host / Subtitle'}
+          placeholder={optional ? 'e.g. Innovation Summit 2026' : undefined}
+          value={subtitle}
+          onChange={(e) => setDraftSubtitle(e.target.value)}
+        />
+      </div>
+
+      <TextField
+        variant="outlined"
+        label={optional ? 'Pledge Statement (Optional)' : 'Pledge Statement'}
+        placeholder={optional ? DEFAULT_PLEDGE_STATEMENT : undefined}
+        multiline
+        rows={2}
+        value={statement}
+        onChange={(e) => setDraftStatement(e.target.value)}
+      />
+    </div>
+  );
+}

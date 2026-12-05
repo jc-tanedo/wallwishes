@@ -1,6 +1,33 @@
 import { z } from 'zod';
+import {
+  DEFAULT_ENGAGEMENT_CONFIG,
+  engagementConfigSchema,
+  type EngagementConfig,
+  type WallLayoutMode,
+} from './engagement';
+import {
+  DEFAULT_KIOSK_CONFIG,
+  DEFAULT_PLEDGE_STATEMENT,
+  SESSION_NUMBER_SETTINGS,
+  SESSION_SEED_COLOR,
+  kioskConfigSchema,
+  type KioskConfig,
+} from './session-config';
+
+export {
+  DEFAULT_ENGAGEMENT_CONFIG,
+  engagementConfigSchema,
+  type EngagementConfig,
+  type WallLayoutMode,
+  DEFAULT_KIOSK_CONFIG,
+  kioskConfigSchema,
+  type KioskConfig,
+};
 
 export type ThemeMode = 'light' | 'dark';
+export type ModerationStatus = 'approved' | 'pending' | 'rejected';
+
+export const moderationStatusSchema = z.enum(['approved', 'pending', 'rejected']);
 
 export interface FieldSetting {
   enabled: boolean;
@@ -47,7 +74,7 @@ export const SEED_COLOR_PRESETS = [
   { name: 'Slate', hex: '#475569' },
 ] as const;
 
-export interface SessionPublic {
+export interface SessionAdmin {
   id: string;
   title: string;
   subtitle: string;
@@ -63,11 +90,25 @@ export interface SessionPublic {
   floating_signatures: boolean;
   show_showcase_header: boolean;
   show_pledge_names: boolean;
+  require_moderation: boolean;
+  kiosk_config: KioskConfig;
+  engagement_config: EngagementConfig;
   showcase_background: ShowcaseBackground | null;
   fields_config: FieldsConfig;
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+}
+
+export interface SessionPublic extends Omit<SessionAdmin, 'kiosk_config'> {
+  kiosk_config: Omit<KioskConfig, 'unlock_pin'> & { has_unlock_pin: boolean };
+}
+
+export function toPublicSession(session: SessionAdmin | SessionPublic): SessionPublic {
+  const { kiosk_config, ...rest } = session;
+  if (!('unlock_pin' in kiosk_config)) return { ...rest, kiosk_config };
+  const { unlock_pin, ...publicConfig } = kiosk_config;
+  return { ...rest, kiosk_config: { ...publicConfig, has_unlock_pin: Boolean(unlock_pin) } };
 }
 
 export interface SessionSummary {
@@ -81,6 +122,7 @@ export interface SessionSummary {
 export interface SessionCounts {
   total: number;
   visible: number;
+  pending: number;
   hidden: number;
 }
 
@@ -92,6 +134,7 @@ export interface SignatureStrokeData {
 }
 
 export interface PledgeRecord {
+  seq?: string;
   id: string;
   session_id: string;
   name: string;
@@ -102,16 +145,71 @@ export interface PledgeRecord {
   signature_svg: string;
   signature_strokes: SignatureStrokeData;
   is_hidden: boolean;
+  moderation_status: ModerationStatus;
   created_at: string;
+}
+
+export function resolveNewPledgeModeration(requireModeration: boolean): {
+  is_hidden: boolean;
+  moderation_status: ModerationStatus;
+} {
+  return requireModeration
+    ? { is_hidden: true, moderation_status: 'pending' }
+    : { is_hidden: false, moderation_status: 'approved' };
+}
+
+export function isVisiblePledge(pledge: Pick<PledgeRecord, 'moderation_status' | 'is_hidden'>): boolean {
+  return pledge.moderation_status === 'approved' && !pledge.is_hidden;
+}
+
+export function countSessionPledges(pledges: Pick<PledgeRecord, 'moderation_status' | 'is_hidden'>[]): SessionCounts {
+  const counts = { total: pledges.length, visible: 0, pending: 0, hidden: 0 };
+  for (const pledge of pledges) {
+    if (pledge.moderation_status === 'pending') counts.pending++;
+    else if (isVisiblePledge(pledge)) counts.visible++;
+    else if (pledge.is_hidden) counts.hidden++;
+  }
+  return counts;
+}
+
+export function shouldSpotlightOnModerationUpdate(
+  previous: Pick<PledgeRecord, 'moderation_status' | 'is_hidden'>,
+  updated: Pick<PledgeRecord, 'moderation_status' | 'is_hidden'>
+): boolean {
+  return (
+    previous.moderation_status === 'pending' &&
+    isVisiblePledge(updated)
+  );
+}
+
+export type PledgePublic = Omit<PledgeRecord, 'email' | 'phone'>;
+
+export function toPublicPledge(pledge: PledgeRecord | PledgePublic): PledgePublic {
+  const record = pledge as Partial<PledgeRecord> & PledgePublic;
+  const { email: _email, phone: _phone, ...publicPledge } = record;
+  return publicPledge;
+}
+
+export function mergePledgePublicUpdate(
+  existing: PledgeRecord,
+  incoming: PledgePublic
+): PledgeRecord {
+  const safe = toPublicPledge(incoming);
+  return {
+    ...existing,
+    ...safe,
+  };
 }
 
 export type SSEEventPayload =
   | { type: 'connected'; sessionId: string; timestamp: string }
-  | { type: 'pledge:created'; pledge: PledgeRecord }
-  | { type: 'pledge:updated'; pledge: PledgeRecord }
+  | { type: 'pledge:created'; pledge: PledgePublic }
+  | { type: 'pledge:updated'; pledge: PledgePublic }
   | { type: 'pledge:deleted'; pledgeId: string }
-  | { type: 'pledge:spotlight'; pledge: PledgeRecord }
-  | { type: 'session:updated'; session: SessionPublic };
+  | { type: 'pledge:spotlight'; pledge: PledgePublic }
+  | { type: 'session:updated'; session: SessionPublic }
+  | { type: 'session:deleted' }
+  | { type: 'stream:revoked'; reason: 'key-rotated' };
 
 export const fieldSettingSchema = z.object({
   enabled: z.boolean(),
@@ -166,6 +264,11 @@ export const showcaseBackgroundSchema = z.object({
 
 export type ShowcaseBackground = z.infer<typeof showcaseBackgroundSchema>;
 
+function numberSetting(field: keyof typeof SESSION_NUMBER_SETTINGS) {
+  const { min, max } = SESSION_NUMBER_SETTINGS[field];
+  return z.coerce.number().int().min(min).max(max);
+}
+
 export const createSessionSchema = z.object({
   title: z
     .string()
@@ -182,19 +285,22 @@ export const createSessionSchema = z.object({
     .transform((val) =>
       val && val.length > 0
         ? val
-        : 'Every pledge leaves a lasting mark. Sign below to join the wall.'
+        : DEFAULT_PLEDGE_STATEMENT
     ),
   logo_data_url: logoDataUrlSchema,
-  seed_color: hexColorSchema.optional().default('#4A3B8C'),
+  seed_color: hexColorSchema.optional().default(SESSION_SEED_COLOR),
   default_theme: z.enum(['light', 'dark']).optional().default('light'),
-  kiosk_reset_seconds: z.coerce.number().int().min(2).max(60).optional().default(5),
-  grid_columns: z.coerce.number().int().min(2).max(8).optional().default(5),
-  grid_rows: z.coerce.number().int().min(1).max(6).optional().default(3),
-  page_interval_seconds: z.coerce.number().int().min(4).max(120).optional().default(10),
-  spotlight_seconds: z.coerce.number().int().min(2).max(20).optional().default(5),
+  kiosk_reset_seconds: numberSetting('kiosk_reset_seconds').default(SESSION_NUMBER_SETTINGS.kiosk_reset_seconds.default),
+  grid_columns: numberSetting('grid_columns').default(SESSION_NUMBER_SETTINGS.grid_columns.default),
+  grid_rows: numberSetting('grid_rows').default(SESSION_NUMBER_SETTINGS.grid_rows.default),
+  page_interval_seconds: numberSetting('page_interval_seconds').default(SESSION_NUMBER_SETTINGS.page_interval_seconds.default),
+  spotlight_seconds: numberSetting('spotlight_seconds').default(SESSION_NUMBER_SETTINGS.spotlight_seconds.default),
   floating_signatures: z.boolean().default(true),
   show_showcase_header: z.boolean().default(false),
   show_pledge_names: z.boolean().default(true),
+  require_moderation: z.boolean().optional().default(false),
+  kiosk_config: kioskConfigSchema.optional().default(DEFAULT_KIOSK_CONFIG),
+  engagement_config: engagementConfigSchema.optional().default(DEFAULT_ENGAGEMENT_CONFIG),
   showcase_background: showcaseBackgroundSchema.nullable().optional(),
   fields_config: fieldsConfigSchema.optional().default(DEFAULT_FIELDS_CONFIG),
 });
@@ -206,17 +312,22 @@ export const updateSessionSchema = z.object({
   logo_data_url: logoDataUrlSchema.optional(),
   seed_color: hexColorSchema.optional(),
   default_theme: z.enum(['light', 'dark']).optional(),
-  kiosk_reset_seconds: z.coerce.number().int().min(2).max(60).optional(),
-  grid_columns: z.coerce.number().int().min(2).max(8).optional(),
-  grid_rows: z.coerce.number().int().min(1).max(6).optional(),
-  page_interval_seconds: z.coerce.number().int().min(4).max(120).optional(),
-  spotlight_seconds: z.coerce.number().int().min(2).max(20).optional(),
+  kiosk_reset_seconds: numberSetting('kiosk_reset_seconds').optional(),
+  grid_columns: numberSetting('grid_columns').optional(),
+  grid_rows: numberSetting('grid_rows').optional(),
+  page_interval_seconds: numberSetting('page_interval_seconds').optional(),
+  spotlight_seconds: numberSetting('spotlight_seconds').optional(),
   floating_signatures: z.boolean().optional(),
   show_showcase_header: z.boolean().optional(),
   show_pledge_names: z.boolean().optional(),
+  require_moderation: z.boolean().optional(),
+  kiosk_config: kioskConfigSchema.partial().optional(),
+  engagement_config: engagementConfigSchema.partial().optional(),
   showcase_background: showcaseBackgroundSchema.nullable().optional(),
-  fields_config: fieldsConfigSchema.optional(),
+  fields_config: fieldsConfigSchema.deepPartial().optional(),
 });
+
+export const MAX_TOTAL_SIGNATURE_CHARS = 750_000;
 
 export const createPledgeSchema = z.object({
   name: z.string().trim().max(100).optional(),
@@ -227,25 +338,45 @@ export const createPledgeSchema = z.object({
   paths: z
     .array(z.string().min(1).max(100_000, 'One or more strokes in your signature are too long. Please clear it and try again.'))
     .min(1, 'Please draw your signature before submitting')
-    .max(250, 'Signature has too many strokes'),
+    .max(250, 'Signature has too many strokes')
+    .refine(
+      (paths) => paths.reduce((sum, p) => sum + p.length, 0) <= MAX_TOTAL_SIGNATURE_CHARS,
+      'Your signature is too detailed. Please clear it and try again.'
+    ),
 });
 
 export const updatePledgeSchema = z.object({
   is_hidden: z.boolean().optional(),
+  moderation_status: moderationStatusSchema.optional(),
   name: z.string().trim().max(100).optional(),
   organization: z.string().trim().max(120).nullable().optional(),
 });
 
 export const archiveSessionSchema = z.object({ archived: z.boolean() });
 
+export const MAX_BACKUP_PLEDGES = 10_000;
+
 export const sessionBackupSchema = z.object({
   format: z.literal('wallwishes-session'),
   version: z.literal(1),
-  session: updateSessionSchema.extend({ title: z.string().trim().min(1).max(120) }),
-  pledges: z.array(createPledgeSchema.extend({
-    created_at: z.string().datetime({ offset: true }),
-    is_hidden: z.boolean(),
-  })),
+  session: updateSessionSchema.extend({
+    title: z.string().trim().min(1).max(120),
+    kiosk_config: kioskConfigSchema.optional(),
+    engagement_config: engagementConfigSchema.optional(),
+    fields_config: fieldsConfigSchema.optional(),
+  }),
+  pledges: z
+    .array(
+      createPledgeSchema.extend({
+        created_at: z.string().datetime({ offset: true }),
+        is_hidden: z.boolean(),
+        moderation_status: moderationStatusSchema.optional(),
+      })
+    )
+    .max(
+      MAX_BACKUP_PLEDGES,
+      `Backup cannot exceed ${MAX_BACKUP_PLEDGES.toLocaleString('en-US')} pledges`
+    ),
 });
 
 export type SessionBackup = z.infer<typeof sessionBackupSchema>;

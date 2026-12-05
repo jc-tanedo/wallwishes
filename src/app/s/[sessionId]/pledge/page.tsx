@@ -1,48 +1,48 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  Button,
-  Card,
-  Dialog,
-  IconButton,
-  LoadingIndicator,
-  TextField,
-  Tooltip,
-  useSnackbar,
-} from 'm3-expressive-react';
+import { Button, Card, Dialog, IconButton, LoadingIndicator, TextField, Tooltip, useSnackbar } from 'm3-expressive-react';
 import {
   ArrowLeft,
   CheckCircle2,
+  Clock,
   Download,
+  Lock,
   Maximize2,
   Minimize2,
   Monitor,
+  PenLine,
   QrCode,
+  RefreshCw,
   RotateCcw,
   Send,
+  Share2,
+  Smartphone,
+  Unlock,
+  WifiOff,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
+import QRCode from 'qrcode';
 import { AnimatedSignature } from '@/components/AnimatedSignature';
-import { useAppTheme } from '@/components/AppThemeProvider';
 import { QrCodeCard } from '@/components/QrCodeCard';
 import { SignaturePad } from '@/components/SignaturePad';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { saveRecentSession } from '@/lib/recent-sessions';
-import type { PledgeRecord, SessionPublic } from '@/lib/types';
+import { shareKeepsakePng } from '@/lib/keepsake-client';
+import { isKioskLocked } from '@/lib/session-config';
+import { useKioskScreen } from '@/lib/live-session/react';
 import { buildPublicUrl, withBasePath } from '@/lib/url';
 
 export default function PledgeKioskPage() {
   const params = useParams<{ sessionId: string }>();
   const sessionId = params.sessionId;
-  const { setMode, setSeedColor } = useAppTheme();
   const { show } = useSnackbar();
-
-  const [session, setSession] = useState<SessionPublic | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
+  const {
+    session, loading, notFound, theme: mode, submitting, submittedPledge, submittedOffline,
+    countdown, countdownPaused, isOnline, queuedCount, syncingQueue, unlockedLocally, attractVisible, resetVersion, actions,
+  } = useKioskScreen(sessionId);
+  const { pauseCountdown: setCountdownPaused, reset: resetKioskForm } = actions;
 
   // Form state
   const [name, setName] = useState('');
@@ -52,86 +52,28 @@ export default function PledgeKioskPage() {
   const [message, setMessage] = useState('');
   const [paths, setPaths] = useState<string[]>([]);
   const [sigError, setSigError] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [resetSignal, setResetSignal] = useState(0);
 
   // Post-submit kiosk confirmation state
-  const [submittedPledge, setSubmittedPledge] = useState<PledgeRecord | null>(null);
-  const [countdown, setCountdown] = useState(0);
+  const [keepsakeBusy, setKeepsakeBusy] = useState(false);
+  const [showKeepsakeQr, setShowKeepsakeQr] = useState(false);
+  const [keepsakeQrDataUrl, setKeepsakeQrDataUrl] = useState('');
+
+  // Kiosk lock & attract state
+  const [pinDialogOpen, setPinDialogOpen] = useState(false);
+  const [pinAttempt, setPinAttempt] = useState('');
+  const [pinError, setPinError] = useState('');
 
   // UI extras
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const syncOfflineQueue = async (notify = false) => {
+    const synced = await actions.syncQueue();
+    if (notify && synced > 0) void show(`Synced ${synced} offline ${synced === 1 ? 'pledge' : 'pledges'}`);
+  };
 
   useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const res = await fetch(withBasePath(`/api/sessions/${sessionId}`));
-        if (res.status === 404) {
-          if (active) {
-            setNotFound(true);
-            setLoading(false);
-          }
-          return;
-        }
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed to load session');
-        if (!active) return;
-
-        const loaded: SessionPublic = data.session;
-        setSession(loaded);
-        setSeedColor(loaded.seed_color);
-
-        try {
-          if (!window.localStorage.getItem('wallwishes-theme-mode')) {
-            setMode(loaded.default_theme, false);
-          }
-        } catch {
-          setMode(loaded.default_theme, false);
-        }
-
-        saveRecentSession({
-          sessionId: loaded.id,
-          title: loaded.title,
-          seedColor: loaded.seed_color,
-          lastVisitedAt: new Date().toISOString(),
-        });
-      } catch {
-        if (active) setNotFound(true);
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [sessionId, setMode, setSeedColor]);
-
-  // Listen for live admin config changes over SSE
-  useEffect(() => {
-    if (!sessionId) return;
-    const es = new EventSource(withBasePath(`/api/sessions/${sessionId}/events`));
-
-    const handleSessionUpdated = (event: MessageEvent) => {
-      try {
-        const payload = JSON.parse(event.data) as { session: SessionPublic };
-        if (payload.session) {
-          setSession(payload.session);
-          setSeedColor(payload.session.seed_color);
-        }
-      } catch {
-        // Ignore parse error
-      }
-    };
-
-    es.addEventListener('session:updated', handleSessionUpdated);
-    return () => {
-      es.removeEventListener('session:updated', handleSessionUpdated);
-      es.close();
-    };
-  }, [sessionId, setSeedColor]);
+    actions.suspendIdle(qrOpen || pinDialogOpen);
+  }, [actions, qrOpen, pinDialogOpen]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -141,7 +83,7 @@ export default function PledgeKioskPage() {
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  const resetKioskForm = useCallback(() => {
+  useEffect(() => {
     setName('');
     setOrganization('');
     setEmail('');
@@ -149,22 +91,31 @@ export default function PledgeKioskPage() {
     setMessage('');
     setPaths([]);
     setSigError(false);
-    setSubmittedPledge(null);
-    setCountdown(0);
-    setResetSignal((prev) => prev + 1);
-  }, []);
+    setShowKeepsakeQr(false);
+    setKeepsakeQrDataUrl('');
+  }, [resetVersion, sessionId]);
 
   useEffect(() => {
-    if (!submittedPledge) return;
-    if (countdown <= 0) {
-      resetKioskForm();
+    if (
+      !showKeepsakeQr ||
+      !submittedPledge ||
+      submittedOffline ||
+      typeof window === 'undefined'
+    ) {
       return;
     }
-    const timer = setTimeout(() => {
-      setCountdown((c) => c - 1);
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [submittedPledge, countdown, resetKioskForm]);
+    const keepsakeUrl = buildPublicUrl(
+      window.location.origin,
+      `/s/${sessionId}/keepsake/${submittedPledge.id}`
+    );
+    QRCode.toDataURL(keepsakeUrl, {
+      width: 220,
+      margin: 1,
+      color: { dark: '#111827', light: '#FFFFFF' },
+    })
+      .then(setKeepsakeQrDataUrl)
+      .catch(() => {});
+  }, [showKeepsakeQr, submittedPledge, submittedOffline, sessionId]);
 
   const handleToggleFullscreen = async () => {
     try {
@@ -195,34 +146,17 @@ export default function PledgeKioskPage() {
       return;
     }
 
-    setSubmitting(true);
-    try {
-      const res = await fetch(withBasePath(`/api/sessions/${session.id}/pledges`), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          organization: organization.trim() || null,
-          email: email.trim() || null,
-          phone: phone.trim() || null,
-          message: message.trim() || null,
-          paths,
-        }),
-      });
+    const payload = {
+      name: name.trim(),
+      organization: organization.trim() || null,
+      email: email.trim() || null,
+      phone: phone.trim() || null,
+      message: message.trim() || null,
+      paths,
+    };
 
-      const data = await res.json();
-      if (!res.ok) {
-        void show(data.error || 'Could not submit your pledge');
-        return;
-      }
-
-      setSubmittedPledge(data.pledge);
-      setCountdown(session.kiosk_reset_seconds);
-    } catch {
-      void show('Network error submitting pledge — please try again');
-    } finally {
-      setSubmitting(false);
-    }
+    const error = await actions.submit(payload);
+    if (error) void show(error);
   };
 
   if (loading) {
@@ -266,13 +200,42 @@ export default function PledgeKioskPage() {
   }
 
   const fc = session.fields_config;
+  const kioskConfig = session.kiosk_config;
+  const kioskLocked = isKioskLocked(kioskConfig, unlockedLocally);
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const kioskUrl = origin ? buildPublicUrl(origin, `/s/${session.id}/pledge`) : '';
-  const svgDownloadUrl = submittedPledge
+  const svgDownloadUrl = submittedPledge && !submittedOffline
     ? withBasePath(
         `/api/sessions/${session.id}/pledges/${submittedPledge.id}/signature?format=svg`
       )
     : '';
+
+  const startLongPressUnlock = () => {
+    actions.beginLongPress(() => { void show('Kiosk controls unlocked'); });
+  };
+
+  const cancelLongPressUnlock = () => {
+    if (actions.cancelLongPress() && kioskLocked && !kioskConfig.has_unlock_pin) {
+      void show('Press and hold Lock for 2.5s to unlock staff controls');
+    }
+  };
+
+  const submitPinUnlock = async () => {
+    const error = await actions.verifyPin(pinAttempt);
+    if (error) {
+      setPinError(error);
+      return;
+    }
+    setPinDialogOpen(false);
+    setPinAttempt('');
+    setPinError('');
+    void show('Kiosk controls unlocked');
+  };
+
+  const handlePinUnlockSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitPinUnlock();
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--md-sys-color-surface)]">
@@ -302,47 +265,115 @@ export default function PledgeKioskPage() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <Tooltip text="Share BYOD Mobile QR">
-              <IconButton
+            {(!isOnline || queuedCount > 0) && (
+              <button
                 type="button"
-                variant="tonal"
-                size="sm"
-                aria-label="Share Kiosk QR"
-                onClick={() => setQrOpen(true)}
-                icon={<QrCode className="h-5 w-5" />}
-              />
-            </Tooltip>
+                onClick={() => isOnline && void syncOfflineQueue(true)}
+                disabled={!isOnline || syncingQueue}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-1.5 text-xs font-semibold text-[var(--md-sys-color-on-secondary-container)] disabled:opacity-80"
+              >
+                {!isOnline ? (
+                  <WifiOff className="h-3.5 w-3.5" />
+                ) : (
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncingQueue ? 'animate-spin' : ''}`} />
+                )}
+                <span>
+                  {!isOnline
+                    ? `Offline${queuedCount > 0 ? ` · ${queuedCount} queued` : ''}`
+                    : `${queuedCount} pending sync`}
+                </span>
+              </button>
+            )}
 
-            <Tooltip text="Open Big Screen Wall">
-              <Link href={`/s/${session.id}/showcase`} target="_blank">
-                <IconButton
-                  type="button"
-                  variant="standard"
-                  size="sm"
-                  aria-label="Open Big Screen Showcase"
-                  icon={<Monitor className="h-5 w-5" />}
-                />
-              </Link>
-            </Tooltip>
+            {kioskLocked ? (
+              kioskConfig.has_unlock_pin ? (
+                <Tooltip text="Staff Unlock (PIN)">
+                  <IconButton
+                    type="button"
+                    variant="standard"
+                    size="sm"
+                    aria-label="Unlock Kiosk Controls"
+                    onClick={() => {
+                      setPinAttempt('');
+                      setPinError('');
+                      setPinDialogOpen(true);
+                    }}
+                    icon={<Lock className="h-5 w-5" />}
+                  />
+                </Tooltip>
+              ) : (
+                <Tooltip text="Hold 2.5s for Staff Unlock">
+                  <IconButton
+                    type="button"
+                    variant="standard"
+                    size="sm"
+                    aria-label="Hold to Unlock Kiosk Controls"
+                    onPointerDown={startLongPressUnlock}
+                    onPointerUp={cancelLongPressUnlock}
+                    onPointerLeave={cancelLongPressUnlock}
+                    onPointerCancel={cancelLongPressUnlock}
+                    icon={<Lock className="h-5 w-5" />}
+                  />
+                </Tooltip>
+              )
+            ) : (
+              <>
+                {kioskConfig.lock_enabled && (
+                  <Tooltip text="Lock Kiosk Controls">
+                    <IconButton
+                      type="button"
+                      variant="tonal"
+                      size="sm"
+                      aria-label="Lock Kiosk Controls"
+                      onClick={actions.lock}
+                      icon={<Unlock className="h-5 w-5" />}
+                    />
+                  </Tooltip>
+                )}
 
-            <Tooltip text={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}>
-              <IconButton
-                type="button"
-                variant="standard"
-                size="sm"
-                aria-label="Toggle Fullscreen"
-                onClick={handleToggleFullscreen}
-                icon={
-                  isFullscreen ? (
-                    <Minimize2 className="h-5 w-5" />
-                  ) : (
-                    <Maximize2 className="h-5 w-5" />
-                  )
-                }
-              />
-            </Tooltip>
+                <Tooltip text="Share BYOD Mobile QR">
+                  <IconButton
+                    type="button"
+                    variant="tonal"
+                    size="sm"
+                    aria-label="Share Kiosk QR"
+                    onClick={() => setQrOpen(true)}
+                    icon={<QrCode className="h-5 w-5" />}
+                  />
+                </Tooltip>
 
-            <ThemeToggle variant="standard" size="sm" />
+                <Tooltip text="Open Big Screen Wall">
+                  <Link href={`/s/${session.id}/showcase`} target="_blank">
+                    <IconButton
+                      type="button"
+                      variant="standard"
+                      size="sm"
+                      aria-label="Open Big Screen Showcase"
+                      icon={<Monitor className="h-5 w-5" />}
+                    />
+                  </Link>
+                </Tooltip>
+
+                <Tooltip text={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}>
+                  <IconButton
+                    type="button"
+                    variant="standard"
+                    size="sm"
+                    aria-label="Toggle Fullscreen"
+                    onClick={handleToggleFullscreen}
+                    icon={
+                      isFullscreen ? (
+                        <Minimize2 className="h-5 w-5" />
+                      ) : (
+                        <Maximize2 className="h-5 w-5" />
+                      )
+                    }
+                  />
+                </Tooltip>
+
+                <ThemeToggle variant="standard" size="sm" onChange={actions.changeTheme} />
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -371,6 +402,11 @@ export default function PledgeKioskPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={submitting}
+                supportingText={
+                  session.show_pledge_names
+                    ? undefined
+                    : 'Saved for event records only — not shown on the showcase wall.'
+                }
               />
 
               {fc.organization.enabled && (
@@ -428,14 +464,16 @@ export default function PledgeKioskPage() {
 
             <SignaturePad
               onChange={handlePathsChange}
-              resetSignal={resetSignal}
+              resetSignal={resetVersion}
               disabled={submitting}
               error={sigError}
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <span className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                Your signature appears live on the big screen wall immediately after submission.
+                {session.require_moderation
+                  ? 'Your signature will appear on the big screen wall after moderator approval.'
+                  : 'Your signature appears live on the big screen wall immediately after submission.'}
               </span>
 
               <Button
@@ -475,7 +513,11 @@ export default function PledgeKioskPage() {
               className="flex w-full max-w-xl flex-col items-center gap-5 rounded-[36px] bg-[var(--md-sys-color-surface-container-high)] p-7 text-center text-[var(--md-sys-color-on-surface)] shadow-2xl sm:p-10"
             >
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-md">
-                <CheckCircle2 className="h-9 w-9" />
+                {submittedOffline || submittedPledge.moderation_status === 'pending' ? (
+                  <Clock className="h-9 w-9" />
+                ) : (
+                  <CheckCircle2 className="h-9 w-9" />
+                )}
               </div>
 
               <div className="space-y-1">
@@ -483,7 +525,11 @@ export default function PledgeKioskPage() {
                   {submittedPledge.name ? `Thank you, ${submittedPledge.name}!` : 'Thank you!'}
                 </h2>
                 <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                  Your pledge is now spotlighted and saved on the {session.title} wall.
+                  {submittedOffline
+                    ? `Saved safely on this device — will sync automatically to ${session.title} once reconnected.`
+                    : submittedPledge.moderation_status === 'pending'
+                      ? 'Your pledge has been received and sent for moderator approval.'
+                      : `Your pledge is now spotlighted and saved on the ${session.title} wall.`}
                 </p>
               </div>
 
@@ -517,21 +563,85 @@ export default function PledgeKioskPage() {
                   />
                 </div>
                 <p className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
-                  Resetting kiosk for next guest in {countdown}s…
+                  {countdownPaused
+                    ? 'Auto-reset paused while keeping your card open'
+                    : `Resetting kiosk for next guest in ${countdown}s…`}
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                <a href={svgDownloadUrl} download>
+              {showKeepsakeQr && keepsakeQrDataUrl && (
+                <div className="flex flex-col items-center gap-2 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-3">
+                  <img
+                    src={keepsakeQrDataUrl}
+                    alt="Scan to open keepsake card on phone"
+                    className="h-36 w-36 rounded-xl bg-white p-1"
+                  />
+                  <span className="text-xs font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                    Scan with your phone to save &amp; share your keepsake card
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                {session.engagement_config.keepsake_enabled && (
                   <Button
                     type="button"
-                    variant="outlined"
+                    variant="tonal"
                     size="sm"
-                    startIcon={<Download className="h-4 w-4" />}
+                    disabled={keepsakeBusy}
+                    onClick={async () => {
+                      setKeepsakeBusy(true);
+                      setCountdownPaused(true);
+                      try {
+                        const result = await shareKeepsakePng(session, submittedPledge, mode);
+                        void show(
+                          result === 'shared'
+                            ? 'Keepsake ready to share!'
+                            : 'Keepsake PNG downloaded'
+                        );
+                      } catch {
+                        void show('Could not generate keepsake PNG');
+                      } finally {
+                        setKeepsakeBusy(false);
+                        if (!showKeepsakeQr) setCountdownPaused(false);
+                      }
+                    }}
+                    startIcon={<Share2 className="h-4 w-4" />}
                   >
-                    Save Signature (SVG)
+                    {keepsakeBusy ? 'Preparing…' : 'Share Keepsake'}
                   </Button>
-                </a>
+                )}
+
+                {session.engagement_config.keepsake_enabled &&
+                  !submittedOffline &&
+                  submittedPledge.moderation_status === 'approved' && (
+                    <Button
+                      type="button"
+                      variant={showKeepsakeQr ? 'filled' : 'outlined'}
+                      size="sm"
+                      onClick={() => {
+                        const next = !showKeepsakeQr;
+                        setShowKeepsakeQr(next);
+                        setCountdownPaused(next);
+                      }}
+                      startIcon={<Smartphone className="h-4 w-4" />}
+                    >
+                      {showKeepsakeQr ? 'Hide Phone QR' : 'Send to Phone'}
+                    </Button>
+                  )}
+
+                {svgDownloadUrl && (
+                  <a href={svgDownloadUrl} download>
+                    <Button
+                      type="button"
+                      variant="outlined"
+                      size="sm"
+                      startIcon={<Download className="h-4 w-4" />}
+                    >
+                      Save SVG
+                    </Button>
+                  </a>
+                )}
 
                 <Button
                   type="button"
@@ -547,6 +657,96 @@ export default function PledgeKioskPage() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Idle Attract Overlay */}
+      <AnimatePresence>
+        {attractVisible && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            role="button"
+            tabIndex={0}
+            aria-label="Tap anywhere to start signing the pledge wall"
+            onClick={() => actions.dismissAttract()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                actions.dismissAttract();
+              }
+            }}
+            className="fixed inset-0 z-40 flex cursor-pointer flex-col items-center justify-center gap-6 bg-[var(--md-sys-color-surface)]/95 px-6 text-center backdrop-blur-md"
+          >
+            {session.logo_data_url && (
+              <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl bg-white p-3 shadow-md ring-1 ring-black/10">
+                <img
+                  src={session.logo_data_url}
+                  alt={session.title}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+            )}
+            <div className="max-w-2xl space-y-3">
+              <div className="text-sm font-bold uppercase tracking-widest text-[var(--md-sys-color-primary)]">
+                {session.title}
+              </div>
+              <h2 className="font-brand text-3xl font-extrabold tracking-tight sm:text-5xl">
+                {kioskConfig.attract_headline}
+              </h2>
+              {kioskConfig.attract_subtext && (
+                <p className="text-base text-[var(--md-sys-color-on-surface-variant)] sm:text-xl">
+                  {kioskConfig.attract_subtext}
+                </p>
+              )}
+              {session.pledge_statement && (
+                <p className="pt-2 font-brand text-base italic text-[var(--md-sys-color-on-surface)] opacity-85 sm:text-lg">
+                  “{session.pledge_statement}”
+                </p>
+              )}
+            </div>
+            <div className="mt-2 inline-flex items-center gap-2.5 rounded-full bg-[var(--md-sys-color-primary)] px-7 py-3.5 text-base font-bold text-[var(--md-sys-color-on-primary)] shadow-lg">
+              <PenLine className="h-5 w-5" />
+              <span>Tap anywhere to sign</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Staff PIN Unlock Dialog */}
+      <Dialog
+        open={pinDialogOpen}
+        onClose={() => setPinDialogOpen(false)}
+        title="Staff Kiosk Unlock"
+        actions={
+          <>
+            <Button type="button" variant="text" onClick={() => setPinDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="filled" onClick={submitPinUnlock}>
+              Unlock
+            </Button>
+          </>
+        }
+      >
+        <form onSubmit={handlePinUnlockSubmit} className="flex flex-col gap-3">
+          <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
+            Enter the 4–8 digit staff PIN to reveal kiosk navigation controls.
+          </p>
+          <TextField
+            variant="outlined"
+            type="password"
+            label="Staff Unlock PIN"
+            value={pinAttempt}
+            onChange={(e) => {
+              setPinAttempt(e.target.value);
+              if (pinError) setPinError('');
+            }}
+            error={Boolean(pinError)}
+            errorText={pinError}
+            inputProps={{ inputMode: 'numeric', autoFocus: true, maxLength: 8 }}
+          />
+        </form>
+      </Dialog>
 
       {/* BYOD Mobile QR Dialog */}
       <Dialog

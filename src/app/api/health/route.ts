@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
-import { pingDb } from '@/lib/db';
+import { sessionCore } from '@/lib/session-core';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 export async function GET() {
   try {
-    const ok = await pingDb();
+    const ok = await sessionCore.ping();
     return NextResponse.json({ ok, database: 'postgres' }, { status: ok ? 200 : 500 });
   } catch (error) {
     console.error('PostgreSQL health check failed', error);

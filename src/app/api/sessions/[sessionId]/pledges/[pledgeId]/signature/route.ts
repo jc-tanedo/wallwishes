@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { extractAdminToken } from '@/lib/api-helpers';
-import { getPledge, verifyAdminToken } from '@/lib/db';
+import { getOrganizer, privateRoute } from '@/lib/route-guard';
+import { sessionCore } from '@/lib/session-core';
 import { renderSvgToPng } from '@/lib/exports';
 import { buildStandaloneSignatureSvg } from '@/lib/signature';
 
@@ -9,18 +9,12 @@ export const runtime = 'nodejs';
 
 type RouteContext = { params: Promise<{ sessionId: string; pledgeId: string }> };
 
-export async function GET(request: Request, context: RouteContext) {
+async function handleGET(request: Request, context: RouteContext) {
   const { sessionId, pledgeId } = await context.params;
-  const pledge = await getPledge(sessionId, pledgeId);
+  const pledge = await sessionCore.public.getVisiblePledge(sessionId, pledgeId) ??
+    await (await getOrganizer(sessionId, request, { allowQuery: true })).getPledge(pledgeId);
   if (!pledge) {
     return NextResponse.json({ error: 'Pledge not found' }, { status: 404 });
-  }
-
-  if (pledge.is_hidden) {
-    const token = extractAdminToken(request, { allowQuery: true });
-    if (!(await verifyAdminToken(sessionId, token))) {
-      return NextResponse.json({ error: 'Pledge is hidden' }, { status: 403 });
-    }
   }
 
   const url = new URL(request.url);
@@ -53,3 +47,5 @@ export async function GET(request: Request, context: RouteContext) {
     },
   });
 }
+
+export const GET = privateRoute(handleGET);

@@ -1,12 +1,13 @@
 import { requireSuperAdmin } from '@/lib/dashboard-auth';
-import { exportSessionBackup } from '@/lib/db';
+import { privateRoute } from '@/lib/route-guard';
+import { sessionCore } from '@/lib/session-core';
 
-export async function GET(_request: Request, context: { params: Promise<{ sessionId: string }> }) {
+async function getBackup(_request: Request, context: { params: Promise<{ sessionId: string }> }) {
   const authError = await requireSuperAdmin();
   if (authError) return authError;
 
   const { sessionId } = await context.params;
-  const backup = await exportSessionBackup(sessionId);
+  const backup = await sessionCore.superAdmin.exportBackup(sessionId);
   if (!backup) return Response.json({ error: 'Session not found' }, { status: 404 });
 
   return Response.json(backup, {
@@ -16,3 +17,5 @@ export async function GET(_request: Request, context: { params: Promise<{ sessio
     },
   });
 }
+
+export const GET = privateRoute(getBackup);

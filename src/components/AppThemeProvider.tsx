@@ -19,7 +19,10 @@ import type { ThemeMode } from '@/lib/types';
 export const DEFAULT_SEED_COLOR = '#4A3B8C';
 const MODE_STORAGE_KEY = 'wallwishes-theme-mode';
 
+type ScreenTheme = { mode: ThemeMode; seedColor: string };
+
 interface AppThemeContextValue {
+  setScreenTheme: (theme: ScreenTheme) => () => void;
   mode: ThemeMode;
   setMode: (mode: ThemeMode, persist?: boolean) => void;
   toggleMode: () => void;
@@ -31,8 +34,16 @@ interface AppThemeContextValue {
 const AppThemeContext = createContext<AppThemeContextValue | null>(null);
 
 export function AppThemeProvider({ children }: { children: React.ReactNode }) {
-  const [mode, setModeState] = useState<ThemeMode>('light');
-  const [seedColor, setSeedColor] = useState<string>(DEFAULT_SEED_COLOR);
+  const [savedMode, setModeState] = useState<ThemeMode>('light');
+  const [savedSeed, setSeedColor] = useState<string>(DEFAULT_SEED_COLOR);
+
+  const [screenTheme, setScreenThemeState] = useState<ScreenTheme | null>(null);
+  const setScreenTheme = useCallback((theme: ScreenTheme) => {
+    setScreenThemeState(theme);
+    return () => setScreenThemeState((current) => current === theme ? null : current);
+  }, []);
+  const mode = screenTheme?.mode ?? savedMode;
+  const seedColor = screenTheme?.seedColor ?? savedSeed;
 
   useEffect(() => {
     try {
@@ -92,13 +103,14 @@ export function AppThemeProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppThemeContextValue>(
     () => ({
       mode,
+      setScreenTheme,
       setMode,
       toggleMode,
       seedColor: safeSeed,
       setSeedColor,
       resetTheme,
     }),
-    [mode, setMode, toggleMode, safeSeed, resetTheme]
+    [mode, setScreenTheme, setMode, toggleMode, safeSeed, resetTheme]
   );
 
   return (

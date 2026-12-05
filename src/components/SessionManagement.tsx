@@ -1,16 +1,16 @@
 'use client';
 
 import { useRef, useState, type ChangeEvent } from 'react';
-import { Button, Card, useSnackbar } from 'm3-expressive-react';
-import { Archive, ArchiveRestore, Download, RefreshCw, Upload } from 'lucide-react';
+import { Button, Card, Dialog, useSnackbar } from 'm3-expressive-react';
+import { Archive, ArchiveRestore, Download, KeyRound, RefreshCw, Shield, Upload } from 'lucide-react';
 import Link from 'next/link';
-import type { SessionPublic, SessionSummary } from '@/lib/types';
+import type { SessionAdmin, SessionSummary } from '@/lib/types';
 import { withBasePath } from '@/lib/url';
 
 interface SessionManagementProps {
   sessions: SessionSummary[];
   onRefresh: () => Promise<void>;
-  onImport: (created: { session: SessionPublic; adminToken: string }) => void;
+  onImport: (created: { session: SessionAdmin; adminToken: string }) => void;
 }
 
 const endpoint = '/api/dashboard/sessions';
@@ -27,6 +27,7 @@ export function SessionManagement({ sessions, onRefresh, onImport }: SessionMana
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [rotateTarget, setRotateTarget] = useState<SessionSummary | null>(null);
 
   const searchTerm = search.trim().toLowerCase();
   const visible = sessions.filter((session) =>
@@ -83,6 +84,22 @@ export function SessionManagement({ sessions, onRefresh, onImport }: SessionMana
       onImport(await response.json());
       await onRefresh();
       void show('Backup loaded as a new session');
+    });
+  };
+
+  const handleConfirmRotateToken = () => {
+    const target = rotateTarget;
+    if (!target) return;
+    setRotateTarget(null);
+    void withStatus(`rotate:${target.id}`, async () => {
+      const response = await fetch(
+        withBasePath(`${endpoint}/${encodeURIComponent(target.id)}/rotate-token`),
+        { method: 'POST' }
+      );
+      await requireSuccess(response, 'Could not reset admin key');
+      const rotated = (await response.json()) as { session: SessionAdmin; adminToken: string };
+      onImport(rotated);
+      void show('New admin key generated — previous key invalidated');
     });
   };
 
@@ -144,6 +161,29 @@ export function SessionManagement({ sessions, onRefresh, onImport }: SessionMana
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
+                <Link href={`/s/${session.id}/admin`} target="_blank" rel="noopener noreferrer">
+                  <Button
+                    type="button"
+                    variant="filled"
+                    size="xs"
+                    disabled={Boolean(busy)}
+                    aria-label={`Open Admin Console for ${session.title}`}
+                    startIcon={<Shield className="h-3.5 w-3.5" />}
+                  >
+                    Open Admin
+                  </Button>
+                </Link>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  size="xs"
+                  disabled={Boolean(busy)}
+                  aria-label={`Reset admin key for ${session.title}`}
+                  onClick={() => setRotateTarget(session)}
+                  startIcon={<KeyRound className="h-3.5 w-3.5" />}
+                >
+                  Reset admin key
+                </Button>
                 <Button
                   type="button"
                   variant="outlined"
@@ -171,6 +211,28 @@ export function SessionManagement({ sessions, onRefresh, onImport }: SessionMana
           ))}
         </ul>
       )}
+
+      <Dialog
+        open={Boolean(rotateTarget)}
+        onClose={() => setRotateTarget(null)}
+        title="Reset Admin Key?"
+        actions={
+          <>
+            <Button type="button" variant="text" onClick={() => setRotateTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="filled" onClick={handleConfirmRotateToken}>
+              Reset Admin Key
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm">
+          Generating a new Admin Console link for <strong>{rotateTarget?.title}</strong> will
+          immediately invalidate the previous admin key. Public Kiosk and Showcase URLs stay the
+          same.
+        </p>
+      </Dialog>
     </Card>
   );
 }

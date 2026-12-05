@@ -2,7 +2,7 @@
 
 import { Button, Card } from 'm3-expressive-react';
 import { Save } from 'lucide-react';
-import { DEFAULT_SHOWCASE_BACKGROUND, type PledgeRecord, type SessionPublic, type ShowcaseBackground } from '@/lib/types';
+import { DEFAULT_SHOWCASE_BACKGROUND, type PledgeRecord, type SessionAdmin, SessionPublic, type ShowcaseBackground } from '@/lib/types';
 import { AnimatedSignature } from './AnimatedSignature';
 import { LogoUploader } from './LogoUploader';
 import { ShowcaseBackgroundLayer } from './ShowcaseBackgroundLayer';
@@ -16,7 +16,7 @@ const adjustments = [
 ] as const;
 
 interface ShowcaseBackgroundEditorProps {
-  session: SessionPublic;
+  session: SessionPublic | SessionAdmin;
   pledges: PledgeRecord[];
   background: ShowcaseBackground | null;
   onChange: (background: ShowcaseBackground | null) => void;

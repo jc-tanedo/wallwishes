@@ -1,12 +1,13 @@
+import { readRouteJson, privateRoute } from '@/lib/route-guard';
 import { NextResponse } from 'next/server';
 import { requireDashboardSession } from '@/lib/dashboard-auth';
-import { createSession } from '@/lib/db';
+import { sessionCore } from '@/lib/session-core';
 import { createSessionSchema } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const authError = await requireDashboardSession();
   if (authError) return authError;
 
@@ -16,8 +17,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = await request.json();
-    const parsed = createSessionSchema.safeParse(body);
+    const body = await readRouteJson(request, 'session');
+    if (!body.ok) return Response.json({ error: body.error }, { status: body.status });
+    const parsed = createSessionSchema.safeParse(body.data);
     if (!parsed.success) {
       return NextResponse.json(
         {
@@ -28,7 +30,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { session, adminToken } = await createSession(parsed.data);
+    const { session, adminToken } = await sessionCore.createSession(parsed.data);
     return NextResponse.json({ session, adminToken }, { status: 201 });
   } catch (error) {
     return NextResponse.json(
@@ -37,3 +39,5 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const POST = privateRoute(handlePOST);
