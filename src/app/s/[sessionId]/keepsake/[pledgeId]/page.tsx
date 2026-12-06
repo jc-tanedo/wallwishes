@@ -88,17 +88,19 @@ export default function PledgeKeepsakePage() {
         actions={<ThemeToggle variant="standard" size="sm" onChange={actions.changeTheme} />}
       />
 
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center gap-6 px-4 py-6 sm:px-6">
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center gap-6 px-4 py-6 sm:px-6 sm:py-10">
         <Card
           variant="elevated"
-          className="w-full max-w-md overflow-hidden rounded-[28px] bg-[var(--md-sys-color-surface-container-low)] p-4"
+          className="w-full max-w-4xl overflow-hidden rounded-[28px] bg-[var(--md-sys-color-surface-container-low)] p-3 sm:p-5"
         >
           {cardPreviewUrl && (
-            <img
-              src={cardPreviewUrl}
-              alt={`${session.title} pledge keepsake card`}
-              className="w-full rounded-2xl shadow-sm"
-            />
+            <div className="aspect-video w-full overflow-hidden rounded-2xl shadow-md">
+              <img
+                src={cardPreviewUrl}
+                alt={`${session.title} pledge keepsake card`}
+                className="h-full w-full object-contain"
+              />
+            </div>
           )}
         </Card>
 
