@@ -164,3 +164,36 @@ test('a live Session theme change clears its own override only', async (t) => {
   assert.equal(overrides.has(session.id), false);
   assert.equal(overrides.get('other'), 'dark');
 });
+
+test('Admin controller tracks SSE connectionStatus across connecting, live, reconnecting, and revocation', async (t) => {
+  const { createAdminController } = await import('@/lib/live-session/admin');
+  let onError = () => {};
+  const { ports, open, emit } = fixture();
+  const screenPorts: import('@/lib/live-session/runtime').ScreenPorts = {
+    ...ports,
+    transport: {
+      request: async (path) =>
+        Response.json(path.includes('/pledges') ? { pledges: [] } : { session }),
+      subscribe(path, handlers) {
+        onError = handlers.error;
+        return ports.transport.subscribe(path, handlers);
+      },
+    },
+  };
+
+  const admin = createAdminController(session.id, 'tok-123', screenPorts);
+  assert.equal(admin.getSnapshot().connectionStatus, 'connecting');
+  t.after(admin.start());
+  assert.equal(admin.getSnapshot().connectionStatus, 'connecting');
+
+  open();
+  await admin.actions.resync();
+  assert.equal(admin.getSnapshot().connectionStatus, 'live');
+  assert.equal(admin.getSnapshot().access, 'active');
+
+  onError();
+  assert.equal(admin.getSnapshot().connectionStatus, 'reconnecting');
+
+  emit({ type: 'stream:revoked', reason: 'key-rotated' });
+  assert.equal(admin.getSnapshot().access, 'revoked');
+});

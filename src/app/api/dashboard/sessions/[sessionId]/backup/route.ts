@@ -2,8 +2,8 @@ import { requireSuperAdmin } from '@/lib/dashboard-auth';
 import { privateRoute } from '@/lib/route-guard';
 import { sessionCore } from '@/lib/session-core';
 
-async function getBackup(_request: Request, context: { params: Promise<{ sessionId: string }> }) {
-  const authError = await requireSuperAdmin();
+async function getBackup(request: Request, context: { params: Promise<{ sessionId: string }> }) {
+  const authError = await requireSuperAdmin(request);
   if (authError) return authError;
 
   const { sessionId } = await context.params;

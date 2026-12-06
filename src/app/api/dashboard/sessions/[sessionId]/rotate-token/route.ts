@@ -4,10 +4,10 @@ import { sessionCore } from '@/lib/session-core';
 const headers = { 'Cache-Control': 'no-store' };
 
 export async function POST(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ sessionId: string }> }
 ) {
-  const authError = await requireSuperAdmin();
+  const authError = await requireSuperAdmin(request);
   if (authError) return authError;
 
   const { sessionId } = await context.params;

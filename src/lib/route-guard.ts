@@ -27,7 +27,7 @@ export async function getOrganizer(sessionId: string, request: Request,
   options?: { allowQuery?: boolean; bodyToken?: string | null }
 ) {
   const token = extractAdminToken(request, options);
-  return sessionCore.admin(sessionId, { token, superAdmin: (await getDashboardRole()) === 'super-admin' });
+  return sessionCore.admin(sessionId, { token, superAdmin: (await getDashboardRole(request)) === 'super-admin' });
 }
 
 export async function requireSessionAndAdmin(

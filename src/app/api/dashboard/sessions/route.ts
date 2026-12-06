@@ -7,15 +7,15 @@ import { archiveSessionSchema, sessionBackupSchema } from '@/lib/types';
 const headers = { 'Cache-Control': 'no-store' };
 const archiveSchema = archiveSessionSchema.extend({ sessionId: z.string().min(1).max(64) });
 
-async function handleGET() {
-  const authError = await requireSuperAdmin();
+async function handleGET(request: Request) {
+  const authError = await requireSuperAdmin(request);
   if (authError) return authError;
 
   return Response.json({ sessions: await sessionCore.superAdmin.listSessions() }, { headers });
 }
 
 async function handlePATCH(request: Request) {
-  const authError = await requireSuperAdmin();
+  const authError = await requireSuperAdmin(request);
   if (authError) return authError;
 
   const body = await readRouteJson(request, 'auth');
@@ -34,7 +34,7 @@ async function handlePATCH(request: Request) {
 }
 
 async function handlePOST(request: Request) {
-  const authError = await requireSuperAdmin();
+  const authError = await requireSuperAdmin(request);
   if (authError) return authError;
 
   const mediaType = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();

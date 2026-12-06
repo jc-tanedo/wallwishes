@@ -37,6 +37,7 @@ Collect vector handwritten signatures at touchscreen kiosks, spotlight them live
   - [4. Live Moderation & Wall Settings](#4-live-moderation--wall-settings)
   - [5. Export Records & Wall Posters](#5-export-records--wall-posters)
   - [6. Resume Any Saved Session](#6-resume-any-saved-session)
+- [Mobile Companion App (`mobile/`)](#mobile-companion-app-mobile)
 - [Development Guide](#development-guide)
   - [Commands & Project Layout](#commands--project-layout)
   - [Engineering & Design Notes](#engineering--design-notes)
@@ -58,6 +59,9 @@ Collect vector handwritten signatures at touchscreen kiosks, spotlight them live
   - **All branding & settings have ready-to-go defaults** — launch a complete pledge wall in one click or customize every detail.
 - **Comprehensive Export Suite**:
   - Download **CSV**, **Excel (`.xlsx`)**, **Excel with embedded PNG signatures**, a **complete ZIP archive** (spreadsheets + metadata JSON + individual `SVG` and `PNG` signatures), or **Light/Dark Wall Posters** in **Vector SVG**, **4K PNG**, and **multi-page PDF**.
+- **Mobile Companion App (`mobile/`)**:
+  - Native iOS and Android Expo React Native companion delivering full **Organizer Launcher** and **Admin Console** parity—launch sessions, moderate incoming pledges over real-time foreground Admin SSE, edit live wall settings, rotate keys, export deliverables & **Access Card PNGs** via native Share/Save sheets, and restore JSON backups.
+  - Connects to `https://app.jczr.dev/wallwishes` by default or any self-hosted **WallWishes v0.5.0+** server, with Dashboard Password Bearer auth, passwordless Admin QR / `wallwishes://` deep-link pairing, OS Keychain/Keystore storage, and read-only offline caching.
 
 ---
 
@@ -109,16 +113,18 @@ Every screen adapts dynamically to your chosen **Material 3 Expressive** seed co
 ```mermaid
 flowchart LR
   K["Pledge Kiosk<br/>/s/[id]/pledge"] -->|"POST pledge<br/>vector paths"| API["Next.js 16 App Router<br/>API & SSR Routes"]
-  S["Big Screen Wall<br/>/s/[id]/showcase"] <-->|"EventSource SSE<br/>live updates"| BUS["In-Process<br/>SSE Event Bus"]
-  A["Admin Console<br/>/s/[id]/admin?token=..."] -->|"x-admin-token<br/>moderate & configure"| API
+  S["Big Screen Wall<br/>/s/[id]/showcase"] <-->|"EventSource SSE<br/>live updates"| BUS["SSE Event Bus<br/>PG LISTEN/NOTIFY"]
+  A["Admin Console<br/>/s/[id]/admin?token=..."] -->|"x-admin-token / stream cookie<br/>moderate & configure"| API
+  M["Mobile Companion (mobile/)<br/>iOS & Android · Expo"] <-->|"Bearer + x-admin-token<br/>REST & Admin SSE"| API
   API --> DB[("PostgreSQL<br/>node-postgres")]
   API --> BUS
-  API --> EXP["Export Engine<br/>CSV · XLSX · ZIP · SVG · 4K PNG · PDF"]
+  API --> EXP["Export Engine<br/>CSV · XLSX · ZIP · SVG · 4K PNG · PDF · Access Card"]
 ```
 
 | Layer | Library / Technology | Purpose |
 | :--- | :--- | :--- |
 | **Framework** | Next.js 16 (App Router, `standalone`) + React 19 + TypeScript | SSR pages, API routes, SSE streaming, subpath `basePath` |
+| **Mobile App** | Expo / React Native + TypeScript (`mobile/`) | Native Organizer Launcher & Admin Console, QR pairing, SecureStore credentials, offline cache, native Share/Save exports |
 | **Design System** | `m3-expressive-react` + Tailwind CSS v4 + `motion` | Dynamic M3 Expressive tokens, spring physics, light/dark modes |
 | **Typography** | `@fontsource/plus-jakarta-sans` + `roboto-fontface` + `@expo-google-fonts/roboto` | Offline-safe browser fonts + bundled `.ttf` fonts for raster exports |
 | **Database** | PostgreSQL via `pg` | Pooled connections and persistent storage |
@@ -236,6 +242,7 @@ The included [Dockerfile](Dockerfile) and [Compose example](docker-compose.examp
 | `POSTGRES_PASSWORD` | Compose | Required | Password for the PostgreSQL login. |
 | `WALLWISHES_DASHBOARD_PASSWORD` | Runtime | Unset | Organizer password for opening the launcher and creating sessions. |
 | `WALLWISHES_SUPER_ADMIN_PASSWORD` | Runtime | Unset | Optional, distinct password that also unlocks the **Sessions** tab for listing, archiving, unarchiving, backing up, and restoring sessions. |
+| `WALLWISHES_MOBILE_SESSION_SECONDS` | Runtime | `604800` (7 days) | Lifetime in seconds for mobile Bearer tokens issued by `POST /api/dashboard/auth` (`client: "mobile"`). |
 | `POSTGRES_DB` | Compose | `wallwishes` | Database initialized when the volume is first created. |
 | `PORT` | Runtime | `3000` | HTTP port listened on by Next.js server. |
 | `HOSTNAME` | Runtime | `0.0.0.0` (in Docker) | Bind interface (`0.0.0.0` required for container networking). |
@@ -368,6 +375,41 @@ From the Home Launcher (`/`):
 
 ---
 
+## Mobile Companion App (`mobile/`)
+
+The `mobile/` Expo React Native app brings full **Organizer Launcher** and **Admin Console** parity to iOS and Android so event operators can launch, moderate, configure, and export Pledge Walls away from a desk.
+
+### Features & Parity
+- **Organizer Launcher & Sessions**: Create new walls, customize branding/logos/showcase backgrounds (images are automatically compressed to `< 1.8 MB` before upload), and resume or manage existing sessions.
+- **Live Admin Moderation**: Real-time **Admin SSE** stream while the app is foregrounded, automatic resync when returning from background, Pre-Moderation queue approval/rejection, wall visibility toggles, spotlight replay, live **Wall Settings** updates, and a read-only offline cache with a **Reconnecting** banner during network drops.
+- **Native Exports & Backup Restore**: Export CSV, Excel, Excel with embedded PNGs, ZIP archives, Wall Posters, individual signatures, JSON backups, and **Session Access Card PNGs** through native OS Share/Save sheets. Super-admins can also archive/unarchive walls, rotate Organizer Keys, and import JSON backups (up to `25 MB`) using the system Document Picker.
+
+### Hosted & Self-Hosted Server Setup
+- **Default Hosted Server**: Connects to `https://app.jczr.dev/wallwishes` out of the box.
+- **Custom Self-Hosted URL**: Tap the custom server URL option below the sign-in screen to connect to your own **WallWishes v0.5.0+** server. Supports both root domains (e.g. `https://pledge.yourdomain.com`) and subpath deployments (e.g. `https://events.yourdomain.com/wallwishes`), validated via `GET /api/health` capability discovery.
+  > [!NOTE]
+  > Use `https://` with an OS-trusted TLS certificate for remote or public events. Reserve `http://` for private or LAN testing only.
+- **Two Sign-In Paths & Credential Hygiene**:
+  1. **Dashboard Password**: Sign in for a Bearer token (`WALLWISHES_MOBILE_SESSION_SECONDS`, default `604800`s / 7 days). `super-admin` lists all server walls and unlocks archive, Organizer Key rotation, and backup export/import; `organizer` manages locally created or saved walls.
+  2. **Passwordless Admin Pairing**: Scan a Session's Private Admin QR code using the in-app scanner, open a `wallwishes://` deep link, or enter a **Session ID** and **Organizer Key** manually.
+  - Tokens and Organizer Keys are isolated per server instance in OS Keychain/Keystore via SecureStore. **Sign out** clears credentials and local cache for that instance; **Forget** removes a single wall's stored entry.
+
+### Local Development, Testing & EAS Builds
+
+```bash
+cd mobile
+npm install
+npm start          # Start Expo dev server
+npm test           # Run mobile test suite
+npm run typecheck  # Run TypeScript check
+```
+
+Expo EAS Build defines two primary build profiles:
+- **`preview`**: Builds an installable **Android APK** and an **internal iOS / TestFlight** build for staging and event teams.
+- **`production`**: Builds release binaries for Google Play and App Store distribution.
+
+---
+
 ## Development Guide
 
 ### Commands & Project Layout
@@ -385,6 +427,7 @@ NEXT_PUBLIC_BASE_PATH=/wallwishes npm run build
 ```text
 ├── assets/fonts/              # Bundled Roboto Regular/Medium/Bold .ttf files for resvg PNG/PDF rendering
 ├── docs/media/                # README screenshots and animated GIFs
+├── mobile/                    # Expo React Native Mobile Companion App (iOS & Android)
 ├── public/                    # Static public assets
 ├── src/
 │   ├── app/
@@ -417,25 +460,36 @@ NEXT_PUBLIC_BASE_PATH=/wallwishes npm run build
 - **Black-on-White Vector Signatures**: [SignaturePad.tsx](src/components/SignaturePad.tsx) maps pointer/stylus coalesced events to an `800×320` coordinate space via `perfect-freehand`. On submit, [signature.ts](src/lib/signature.ts) validates every SVG path command against a strict numeric/command allowlist (`SAFE_SVG_PATH_REGEX`), computes a tightly fitted `viewBox`, and renders `#111827` ink on `#FFFFFF` white across UI cards and exports.
 - **Offline-Safe Raster Exports**: `@resvg/resvg-js` loads the bundled Roboto `.ttf` files from `assets/fonts/` (`loadSystemFonts: false` when bundled fonts are found), so 4K PNG posters, PDF pages, and embedded Excel signature PNGs render reliably inside minimal Linux/Docker containers with no system font dependencies.
 - **Capability Token Auth**: Session creation returns a random 32-char hex `adminToken` once and stores only `sha256(adminToken)` in PostgreSQL. Admin endpoints accept `x-admin-token` headers (or `?token=` for direct browser downloads) and verify via `crypto.timingSafeEqual`.
+- **Mobile Companion Auth & Admin SSE**: `POST /api/dashboard/auth` with `client: "mobile"` issues a Bearer token (lifetime set by `WALLWISHES_MOBILE_SESSION_SECONDS`) accepted via `Authorization: Bearer <token>` on dashboard routes, and `GET /api/sessions/[id]/events?scope=admin` accepts header authentication (`x-admin-token` or super-admin `Authorization: Bearer`) alongside web stream cookies.
 
 ### REST & SSE API Reference
 
+All **Dashboard** and **Super-Admin** endpoints accept either the web HttpOnly session cookie or `Authorization: Bearer <token>` (issued for mobile clients). **Admin** endpoints accept the `x-admin-token` header (or `?token=` on direct download routes) as well as `super-admin` dashboard credentials.
+
 | Method & Path | Auth | Description |
 | :--- | :--- | :--- |
-| `GET /api/health` | Public | PostgreSQL connectivity check (`{ ok: true, database: "postgres" }`) |
-| `POST /api/sessions` | Public | Create a session (all body fields optional with defaults); returns `{ session, adminToken }` |
-| `GET /api/sessions/[id]` | Public | Fetch public session config & `{ total, visible, hidden }` pledge counts |
+| `GET /api/health` | Public | PostgreSQL connectivity check and mobile capability discovery (`{ ok, database, ... }`) |
+| `GET /api/dashboard/auth` | Public / Dashboard | Check dashboard auth status and active role (cookie or `Authorization: Bearer <token>`) |
+| `POST /api/dashboard/auth` | Public | Sign in with dashboard password; sets cookie for web or returns a Bearer token when `{ client: "mobile" }` is passed |
+| `DELETE /api/dashboard/auth` | Public | Sign out and clear the web dashboard cookie |
+| `GET /api/dashboard/sessions` | Super-Admin | List all active and archived sessions with pledge counts (cookie or Bearer) |
+| `PATCH /api/dashboard/sessions` | Super-Admin | Archive or unarchive a session (`{ sessionId, archived }`) |
+| `POST /api/dashboard/sessions` | Super-Admin | Import a JSON session backup (up to 25 MB) into a new active session |
+| `GET /api/dashboard/sessions/[id]/backup` | Super-Admin | Export full session settings and pledges as a private JSON backup |
+| `POST /api/dashboard/sessions/[id]/rotate-token` | Super-Admin | Rotate a session's Organizer Key and return fresh admin credentials |
+| `POST /api/sessions` | Dashboard | Create a session (all body fields optional with defaults); returns `{ session, adminToken }` |
+| `GET /api/sessions/[id]` | Public / Admin | Fetch public session config & `{ total, visible, hidden }` pledge counts (or full admin config with `?scope=admin` + Admin auth) |
 | `PATCH /api/sessions/[id]` | Admin | Update branding, theme, grid, timing, or fields; emits `session:updated` SSE |
 | `DELETE /api/sessions/[id]` | Admin | Permanently delete session and cascading pledges |
-| `POST /api/sessions/[id]/verify-admin` | Admin | Validate token via header or JSON body |
-| `GET /api/sessions/[id]/pledges` | Public / Admin | List visible pledges (pass `?includeHidden=1` with Admin token for all) |
+| `POST /api/sessions/[id]/verify-admin` | Admin | Validate Organizer Key via header or JSON body (sets web admin stream cookie) |
+| `GET /api/sessions/[id]/pledges` | Public / Admin | List visible pledges (pass `?includeHidden=1` with Admin auth for all) |
 | `POST /api/sessions/[id]/pledges` | Public | Submit pledge + signature SVG paths; emits `pledge:created` SSE |
-| `PATCH /api/sessions/[id]/pledges/[pid]` | Admin | Toggle `is_hidden` or edit name/org; emits `pledge:updated` SSE |
+| `PATCH /api/sessions/[id]/pledges/[pid]` | Admin | Toggle `is_hidden`, moderation status, or edit name/org; emits `pledge:updated` SSE |
 | `DELETE /api/sessions/[id]/pledges/[pid]` | Admin | Delete pledge; emits `pledge:deleted` SSE |
 | `POST /api/sessions/[id]/pledges/[pid]/spotlight` | Admin | Trigger Spotlight Hero replay on Showcase; emits `pledge:spotlight` SSE |
-| `GET /api/sessions/[id]/pledges/[pid]/signature` | Public* | Download single black-on-white signature (`?format=svg\|png`); requires Admin token if hidden |
-| `GET /api/sessions/[id]/events` | Public | Live Server-Sent Events stream (`connected`, `pledge:*`, `session:updated`) |
-| `GET /api/sessions/[id]/export` | Admin | Export `format=csv\|xlsx\|xlsx-images\|zip\|poster-svg\|poster-png\|poster-pdf` (`&theme=light\|dark`) |
+| `GET /api/sessions/[id]/pledges/[pid]/signature` | Public* | Download single black-on-white signature (`?format=svg\|png`); requires Admin auth if hidden |
+| `GET /api/sessions/[id]/events` | Public / Admin | Live Server-Sent Events stream (`connected`, `pledge:*`, `session:updated`); pass `?scope=admin` authenticated via stream cookie, `x-admin-token` header, or `super-admin` Bearer/cookie |
+| `GET /api/sessions/[id]/export` | Admin | Export `format=csv\|xlsx\|xlsx-images\|zip\|poster-svg\|poster-png\|poster-pdf\|access-card` (`&theme=light\|dark`) |
 
 ---
 
