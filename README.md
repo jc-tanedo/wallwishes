@@ -408,6 +408,8 @@ Expo EAS Build defines two primary build profiles:
 - **`preview`**: Builds an installable **Android APK** and an **internal iOS / TestFlight** build for staging and event teams.
 - **`production`**: Builds release binaries for Google Play and App Store distribution.
 
+Prebuilt Android APKs are also attached automatically to `v*` GitHub Releases as `wallwishes-<tag>-android.apk` (the release workflow retains the 3 most recent release APKs to stay within free storage limits).
+
 ---
 
 ## Development Guide
