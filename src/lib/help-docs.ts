@@ -136,7 +136,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         heading: 'Digital Keepsake Card & Phone QR Handoff',
         bullets: [
-          'When enabled, guests see Share Keepsake on the post-submit screen to save or share a 1080×1350 branded PNG card with their signature, event branding, and #hashtag.',
+          'When enabled, guests see Share Keepsake on the post-submit screen to save or share a 1920×1080 (16:9) branded PNG card with their signature, event branding, and #hashtag.',
           'Send to Phone displays a QR code pointing to /s/[id]/keepsake/[pledgeId] and pauses kiosk auto-reset so guests can open and save their card on their phone.',
         ],
         note: 'Phone QR keepsakes are only served once a pledge is approved and visible. Offline submissions can still be saved/shared locally on the kiosk as PNGs immediately, while QR handoff waits until synced.',

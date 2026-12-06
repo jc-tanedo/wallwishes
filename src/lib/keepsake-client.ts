@@ -1,4 +1,8 @@
-import { buildKeepsakeCardSvg } from './keepsake';
+import {
+  KEEPSAKE_HEIGHT,
+  KEEPSAKE_WIDTH,
+  buildKeepsakeCardSvg,
+} from './keepsake';
 import type { PledgePublic, SessionPublic, ThemeMode } from './types';
 
 function safeSlug(value: string): string {
@@ -32,8 +36,8 @@ export async function renderKeepsakePngBlob(
     });
 
     const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1350;
+    canvas.width = KEEPSAKE_WIDTH;
+    canvas.height = KEEPSAKE_HEIGHT;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       throw new Error('Canvas rendering context unavailable');

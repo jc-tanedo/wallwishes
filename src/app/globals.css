@@ -2,6 +2,14 @@
 @import "tailwindcss";
 @import "m3-expressive-react/styles.css" layer(m3);
 
+@layer components {
+  /* m3-expressive-react sets fill: currentColor on SVG icon slots (@layer m3),
+     which overrides Lucide's fill="none" attribute and fills closed shapes solid. */
+  svg.lucide {
+    fill: none;
+  }
+}
+
 :root {
   --md-sys-typescale-brand-font-family: "Plus Jakarta Sans", "Roboto", system-ui, -apple-system, sans-serif;
   --md-sys-typescale-plain-font-family: "Roboto", system-ui, -apple-system, sans-serif;
