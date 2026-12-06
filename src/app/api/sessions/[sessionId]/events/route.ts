@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { getDashboardRole } from '@/lib/dashboard-auth';
+import { extractAdminToken } from '@/lib/route-guard';
 import { sessionCore } from '@/lib/session-core';
 import type { SSEEventPayload } from '@/lib/types';
 
@@ -17,9 +18,16 @@ export async function GET(request: Request, context: RouteContext) {
 
   let unsubscribe: () => void;
   if (admin) {
+    let cookie: string | undefined;
+    try {
+      cookie = (await cookies()).get(`wallwishes_sa_${sessionId}`)?.value;
+    } catch {
+      // Outside Next.js request context (e.g., direct route unit tests).
+    }
     const subscription = await sessionCore.subscribeAdmin(sessionId, {
-      cookie: (await cookies()).get(`wallwishes_sa_${sessionId}`)?.value,
-      superAdmin: (await getDashboardRole()) === 'super-admin',
+      cookie,
+      token: extractAdminToken(request),
+      superAdmin: (await getDashboardRole(request)) === 'super-admin',
     }, (event) => receive(event));
     if (typeof subscription !== 'function') {
       return Response.json({ error: subscription === 'missing' ? 'Session not found' : 'Organizer access required' }, {

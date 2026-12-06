@@ -8,7 +8,7 @@ import {
 } from './types';
 
 type OrganizerCredentials = { token?: string | null; superAdmin?: boolean };
-type StreamCredentials = { cookie?: string | null; superAdmin?: boolean };
+type StreamCredentials = { cookie?: string | null; token?: string | null; superAdmin?: boolean };
 const STREAM_COOKIE_SECONDS = 12 * 60 * 60;
 
 function equal(left: string, right: string) {
@@ -42,15 +42,25 @@ function createCore(store: typeof sessionStore, events: SessionEventBus, close =
     return { status: 'denied' as const };
   }
 
-  async function verifyStreamAccess(sessionId: string, credentials: StreamCredentials) {
+  async function resolveStreamAccess(sessionId: string, credentials: StreamCredentials) {
     const access = await store.readSessionAccess(sessionId);
     if (!access) return 'missing' as const;
-    if (credentials.superAdmin) return 'allowed' as const;
+    if (credentials.superAdmin) return 'super-admin' as const;
+    const token = credentials.token?.trim();
+    if (token && equal(createHash('sha256').update(token).digest('hex'), access.keyHash)) {
+      return 'token' as const;
+    }
     const cookie = credentials.cookie ?? '';
     const expires = Number(cookie.split('.')[0]);
     const allowed = Number.isSafeInteger(expires) && expires > Date.now() / 1000 &&
       equal(cookie, signStreamCookie(sessionId, expires, access.keyHash));
-    return allowed ? 'allowed' as const : 'denied' as const;
+    return allowed ? 'cookie' as const : 'denied' as const;
+  }
+
+  async function verifyStreamAccess(sessionId: string, credentials: StreamCredentials) {
+    const access = await resolveStreamAccess(sessionId, credentials);
+    if (access === 'missing' || access === 'denied') return access;
+    return 'allowed' as const;
   }
 
   return {
@@ -163,9 +173,13 @@ function createCore(store: typeof sessionStore, events: SessionEventBus, close =
     async subscribeAdmin(sessionId: string, credentials: StreamCredentials, listener: SessionListener) {
       let activated = false;
       let revoked = false;
+      let authMethod: 'super-admin' | 'token' | 'cookie' | null = null;
       const expires = Number(credentials.cookie?.split('.')[0]);
       const stop = events.subscribe(sessionId, (event) => {
-        if (!credentials.superAdmin && (event.type === 'stream:revoked' || expires <= Date.now() / 1000)) {
+        const isSuperAdmin = authMethod === 'super-admin' || Boolean(credentials.superAdmin);
+        const cookieExpired =
+          authMethod === 'cookie' && (!Number.isSafeInteger(expires) || expires <= Date.now() / 1000);
+        if (!isSuperAdmin && (event.type === 'stream:revoked' || cookieExpired)) {
           revoked = true;
           if (activated) listener({ type: 'stream:revoked', reason: 'key-rotated' });
           stop();
@@ -174,16 +188,21 @@ function createCore(store: typeof sessionStore, events: SessionEventBus, close =
         if (activated && event.type !== 'stream:revoked') listener(event);
         if (event.type === 'session:deleted') stop();
       });
-      const access = await verifyStreamAccess(sessionId, credentials).catch((error) => {
+      const access = await resolveStreamAccess(sessionId, credentials).catch((error) => {
         stop();
         throw error;
       });
-      if (access === 'allowed' && !revoked) {
-        activated = true;
-        return stop;
+      if (access === 'missing' || access === 'denied') {
+        stop();
+        return access;
       }
-      stop();
-      return access === 'missing' ? 'missing' as const : 'denied' as const;
+      if (revoked && access !== 'super-admin') {
+        stop();
+        return 'denied' as const;
+      }
+      authMethod = access;
+      activated = true;
+      return stop;
     },
     superAdmin: {
       listSessions: store.listManagedSessions,

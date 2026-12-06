@@ -62,6 +62,11 @@ export function createOrganizerClient(
     deleteSession: () => request('', 'DELETE'),
     export: (format: string, extra?: Record<string, string>) =>
       attachment(`/export?${new URLSearchParams({ format, ...extra })}`, `wallwishes-${sessionId}-${format}`),
+    accessCard: (baseUrl?: string) =>
+      attachment(
+        `/export?${new URLSearchParams({ format: 'access-card', ...(baseUrl ? { baseUrl } : {}) })}`,
+        `wallwishes-${sessionId}-access-card.png`
+      ),
     signature: (id: string) => attachment(pledgePath(id) + '/signature?format=svg', `signature-${id}.svg`),
   };
 }

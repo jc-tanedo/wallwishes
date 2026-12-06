@@ -12,6 +12,7 @@ describe('In-app help documentation and wiki catalog', () => {
       'engagement',
       'showcase',
       'exports-recovery',
+      'mobile-companion',
       'limits-security',
     ];
 
@@ -52,6 +53,12 @@ describe('In-app help documentation and wiki catalog', () => {
     assert.ok(filterHelpArticles('keepsake').some((a) => a.id === 'engagement'));
     assert.ok(filterHelpArticles('collage').some((a) => a.id === 'engagement'));
     assert.ok(filterHelpArticles('milestone').some((a) => a.id === 'engagement'));
+
+    const mobileArticle = HELP_ARTICLES.find((a) => a.id === 'mobile-companion');
+    assert.equal(mobileArticle?.category, 'operations');
+    assert.ok(filterHelpArticles('mobile').some((a) => a.id === 'mobile-companion'));
+    assert.ok(filterHelpArticles('self-hosted').some((a) => a.id === 'mobile-companion'));
+    assert.ok(filterHelpArticles('app.jczr.dev').some((a) => a.id === 'mobile-companion'));
 
     assert.equal(filterHelpArticles('nonexistent-xyz-term-999').length, 0);
   });

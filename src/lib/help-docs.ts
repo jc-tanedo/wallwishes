@@ -193,6 +193,63 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ],
   },
   {
+    id: 'mobile-companion',
+    category: 'operations',
+    title: 'Mobile Companion App & Self-Hosted Pairing',
+    summary: 'Operate the Organizer Launcher and Admin Console from iOS or Android against app.jczr.dev/wallwishes or your own self-hosted server.',
+    keywords: [
+      'mobile',
+      'companion',
+      'app',
+      'ios',
+      'android',
+      'self-hosted',
+      'app.jczr.dev',
+      'qr',
+      'deep link',
+      'wallwishes://',
+      'securestore',
+      'offline',
+      'sse',
+      'access card',
+    ],
+    sections: [
+      {
+        heading: 'Hosted & Self-Hosted Server URLs',
+        bullets: [
+          'The WallWishes Mobile Companion connects to the hosted instance at https://app.jczr.dev/wallwishes by default.',
+          'Use the custom self-hosted URL option below the login form to connect to your own deployment, supporting both root domains (e.g., https://pledge.yourdomain.com) and subpath mounts (e.g., https://events.yourdomain.com/wallwishes).',
+          'Self-hosted servers must run WallWishes v0.5.0 or newer so the mobile API capabilities exposed by /api/health are available.',
+        ],
+        note: 'Always use https:// with an OS-trusted TLS certificate for remote or public events. Plain http:// should only be used on trusted private or local-area (LAN) networks.',
+      },
+      {
+        heading: 'Two Sign-In & Pairing Paths',
+        bullets: [
+          'Dashboard Password sign-in: authenticate with your server password to receive a scoped Bearer token. Super-admins see all server walls and can archive/unarchive sessions, rotate organizer keys, and export or import JSON backups; organizers can launch new walls and manage locally created or saved walls.',
+          'Passwordless Admin pairing: scan a Session’s Private Admin QR with the in-app scanner, open a wallwishes:// deep link, or manually enter a Session ID and Organizer Key to administer a single wall without a dashboard password.',
+        ],
+      },
+      {
+        heading: 'Multi-Instance Credential Hygiene',
+        bullets: [
+          'Bearer tokens and per-session Organizer Keys are isolated per server instance and stored in the device OS Keychain (iOS) or Keystore (Android) via SecureStore.',
+          'Tapping Sign out clears the Bearer token, saved Organizer Keys, and cached session data for that active server instance without disturbing credentials saved for other server URLs.',
+          'Use Forget on an individual wall card to remove only that wall’s stored Organizer Key and local entry.',
+        ],
+      },
+      {
+        heading: 'Live Moderation, Offline Cache & Native Workflows',
+        bullets: [
+          'While foregrounded, Admin screens maintain a real-time Admin SSE connection for instant moderation, settings sync, and spotlight triggers, and automatically resync whenever the app resumes.',
+          'If connectivity drops, the app keeps a read-only offline cache on screen with a Reconnecting banner until the server and stream recover.',
+          'Logo and showcase background images are automatically resized and compressed to under 1.8 MB before upload.',
+          'Exports—including CSV, Excel, ZIP, Wall Posters, individual signatures, JSON backups, and the Session Access Card PNG—open through native OS Share and Save sheets, and super-admins can restore JSON backups up to 25 MB via the Document Picker.',
+        ],
+      },
+    ],
+  },
+  {
     id: 'limits-security',
     category: 'limits',
     title: 'Security, PII Protection & Rate Limits',

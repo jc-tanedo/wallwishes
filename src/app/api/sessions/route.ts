@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 async function handlePOST(request: Request) {
-  const authError = await requireDashboardSession();
+  const authError = await requireDashboardSession(request);
   if (authError) return authError;
 
   const mediaType = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();

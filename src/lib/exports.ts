@@ -5,6 +5,7 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { generateColorScheme } from 'm3-expressive-react';
 import { PDFDocument } from 'pdf-lib';
+import QRCode from 'qrcode';
 import { buildStandaloneSignatureSvg } from './signature';
 import { escapeXml, fitSignatureSvg, truncateText } from './signature-vector';
 import { countSessionPledges, isVisiblePledge, type PledgeRecord, type SessionAdmin, type SessionPublic, type ThemeMode } from './types';
@@ -589,6 +590,76 @@ const exportFormats = {
     render: ({ session, pledges, theme }: ExportInput) => generateWallPosterPdf(session, pledges, theme),
   },
 } as const;
+
+export async function generateSessionAccessCardSvg(
+  session: SessionPublic | SessionAdmin,
+  adminToken: string,
+  origin: string
+): Promise<string> {
+  const cleanBase = origin.replace(/\/+$/, '');
+  const pledgeUrl = `${cleanBase}/s/${session.id}/pledge`;
+  const showcaseUrl = `${cleanBase}/s/${session.id}/showcase`;
+  const adminUrl = `${cleanBase}/s/${session.id}/admin?token=${encodeURIComponent(adminToken)}`;
+
+  const [qrPledge, qrShowcase, qrAdmin] = await Promise.all([
+    QRCode.toDataURL(pledgeUrl, { width: 320, margin: 2 }),
+    QRCode.toDataURL(showcaseUrl, { width: 320, margin: 2 }),
+    QRCode.toDataURL(adminUrl, { width: 320, margin: 2 }),
+  ]);
+
+  const width = 1320;
+  const height = 760;
+  const headerColor = session.seed_color || '#4A3B8C';
+
+  const cards = [
+    { label: 'Pledge Kiosk', sub: 'For guests & tablet stands', qr: qrPledge, isPrivate: false },
+    { label: 'Big Screen Showcase', sub: 'For LED wall / projector', qr: qrShowcase, isPrivate: false },
+    { label: 'Organizer Admin', sub: 'Exports, moderation & settings', qr: qrAdmin, isPrivate: true },
+  ];
+
+  const parts: string[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
+    `  <rect width="${width}" height="${height}" fill="#F8F7FC" />`,
+    `  <rect x="0" y="0" width="${width}" height="150" fill="${escapeXml(headerColor)}" />`,
+    `  <text x="52" y="72" font-family="Roboto, sans-serif" font-weight="700" font-size="38" fill="#FFFFFF">${escapeXml(truncateText(session.title, 48))}</text>`,
+    `  <text x="52" y="114" font-family="Roboto, sans-serif" font-weight="500" font-size="22" fill="#FFFFFF" fill-opacity="0.88">Session ID: ${escapeXml(session.id)}   •   Save this card to resume anytime</text>`,
+  ];
+
+  cards.forEach((card, idx) => {
+    const x = 52 + idx * 412;
+    const y = 196;
+    const w = 392;
+    const h = 490;
+    const noteColor = card.isPrivate ? '#9B2C4A' : '#1B6B50';
+    const noteText = card.isPrivate
+      ? 'KEEP PRIVATE — CONTAINS ADMIN KEY'
+      : 'SHAREABLE WITH EVENT GUESTS';
+
+    parts.push(
+      `  <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="24" fill="#FFFFFF" stroke="#D9D5E6" stroke-width="2" />`,
+      `  <text x="${x + 28}" y="${y + 48}" font-family="Roboto, sans-serif" font-weight="700" font-size="24" fill="#1D1B20">${escapeXml(card.label)}</text>`,
+      `  <text x="${x + 28}" y="${y + 76}" font-family="Roboto, sans-serif" font-weight="400" font-size="16" fill="#5F5B6B">${escapeXml(card.sub)}</text>`,
+      `  <image href="${escapeXml(card.qr)}" x="${x + 46}" y="${y + 104}" width="300" height="300" />`,
+      `  <text x="${x + 28}" y="${y + 448}" font-family="Roboto, sans-serif" font-weight="700" font-size="15" fill="${noteColor}">${noteText}</text>`
+    );
+  });
+
+  parts.push(
+    `  <text x="52" y="728" font-family="Roboto, sans-serif" font-weight="400" font-size="15" fill="#5F5B6B">Admin URL: ${escapeXml(truncateText(adminUrl, 140))}</text>`,
+    `</svg>`
+  );
+
+  return parts.join('\n');
+}
+
+export async function generateSessionAccessCardPng(
+  session: SessionPublic | SessionAdmin,
+  adminToken: string,
+  origin: string
+): Promise<Buffer> {
+  const svg = await generateSessionAccessCardSvg(session, adminToken, origin);
+  return renderSvgToPng(svg, 1320);
+}
 
 export async function buildSessionExport(
   session: ExportInput['session'], pledges: PledgeRecord[], format: string, theme: ThemeMode
