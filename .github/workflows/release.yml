@@ -57,6 +57,7 @@ jobs:
           node -v
           java -version
           gh --version
+          ccache --version || true
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
           echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
@@ -74,16 +75,22 @@ jobs:
         working-directory: mobile
         env:
           CI: '1'
+          EXPO_USE_ANDROID_PRECOMPILED_HEADERS: '1'
         run: npx expo prebuild --platform android --clean --no-install
 
       - name: Build Android release APK
         if: steps.check_mobile.outputs.has_mobile == 'true'
         working-directory: mobile/android
-        env:
-          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4g
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a --build-cache --parallel --max-workers=8 --no-daemon
+          ccache -z || true
+          ./gradlew assembleRelease \
+            -PreactNativeArchitectures=armeabi-v7a,arm64-v8a \
+            --build-cache --parallel --max-workers=16 \
+            -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g" \
+            -Dorg.gradle.daemon=true \
+            -Dorg.gradle.daemon.idletimeout=300000
+          ccache -s || true
 
       - name: Upload APK to GitHub release
         if: steps.check_mobile.outputs.has_mobile == 'true'
