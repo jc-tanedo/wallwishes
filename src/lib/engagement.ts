@@ -2,6 +2,144 @@ import { z } from 'zod';
 
 export type WallLayoutMode = 'grid' | 'collage';
 
+export const WALL_STYLES = [
+  'classic',
+  'corkboard',
+  'pegboard',
+  'guestbook',
+  'plaques',
+  'gala',
+  'blueprint',
+] as const;
+
+export type WallStyle = (typeof WALL_STYLES)[number];
+
+export interface WallStylePreviewPalette {
+  board: string;
+  boardBorder: string;
+  card: string;
+  cardBorder: string;
+  ink: string;
+  accent: string;
+}
+
+export interface WallStyleOption {
+  value: WallStyle;
+  label: string;
+  description: string;
+  animationLabel: string;
+  preview: WallStylePreviewPalette;
+}
+
+export const WALL_STYLE_OPTIONS: ReadonlyArray<WallStyleOption> = [
+  {
+    value: 'classic',
+    label: 'Classic',
+    description: 'Clean Material cards or floating ink.',
+    animationLabel: 'Smooth spring',
+    preview: {
+      board: '#F5F2FA',
+      boardBorder: '#D5CFE0',
+      card: '#FFFFFF',
+      cardBorder: '#E2DCEB',
+      ink: '#111827',
+      accent: '#6750A4',
+    },
+  },
+  {
+    value: 'corkboard',
+    label: 'Corkboard',
+    description: 'Pinned sticky notes on framed cork.',
+    animationLabel: 'Pin pop',
+    preview: {
+      board: '#C98350',
+      boardBorder: '#8D5224',
+      card: '#FFDF79',
+      cardBorder: '#D8B758',
+      ink: '#111827',
+      accent: '#D13550',
+    },
+  },
+  {
+    value: 'pegboard',
+    label: 'Pegboard',
+    description: 'Kraft tags hanging from brass hooks.',
+    animationLabel: 'Hook swing',
+    preview: {
+      board: '#DFC094',
+      boardBorder: '#9B6532',
+      card: '#F1D8AD',
+      cardBorder: '#C39A65',
+      ink: '#24190F',
+      accent: '#CCA042',
+    },
+  },
+  {
+    value: 'guestbook',
+    label: 'Guestbook',
+    description: 'Cream stationery with wax seals.',
+    animationLabel: 'Page turn',
+    preview: {
+      board: '#EFE4CF',
+      boardBorder: '#B79658',
+      card: '#FDFAF2',
+      cardBorder: '#C3A46A',
+      ink: '#1B2845',
+      accent: '#942634',
+    },
+  },
+  {
+    value: 'plaques',
+    label: 'Plaques',
+    description: 'Wooden wishing plaques on silk cords.',
+    animationLabel: 'Breeze sway',
+    preview: {
+      board: '#EBDCCA',
+      boardBorder: '#754626',
+      card: '#F4DCB7',
+      cardBorder: '#B7783E',
+      ink: '#1F1712',
+      accent: '#CC372D',
+    },
+  },
+  {
+    value: 'gala',
+    label: 'Gala',
+    description: 'Midnight velvet with gold foil ink.',
+    animationLabel: 'Gold sheen',
+    preview: {
+      board: '#0D1326',
+      boardBorder: '#DFB14B',
+      card: '#111830',
+      cardBorder: '#E8C663',
+      ink: '#F5D77F',
+      accent: '#F6DA84',
+    },
+  },
+  {
+    value: 'blueprint',
+    label: 'Blueprint',
+    description: 'Cyanotype drafting grid & white ink.',
+    animationLabel: 'Plotter scan',
+    preview: {
+      board: '#0B3768',
+      boardBorder: '#CBE6FF',
+      card: '#09305C',
+      cardBorder: '#BFE2FF',
+      ink: '#F2F8FF',
+      accent: '#A8D4FF',
+    },
+  },
+];
+
+export function getWallStyleOption(style: WallStyle | undefined | null): WallStyleOption {
+  return WALL_STYLE_OPTIONS.find((opt) => opt.value === style) ?? WALL_STYLE_OPTIONS[0];
+}
+
+export function isWallStyle(value: unknown): value is WallStyle {
+  return typeof value === 'string' && (WALL_STYLES as readonly string[]).includes(value);
+}
+
 export interface EngagementConfig {
   keepsake_enabled: boolean;
   keepsake_headline: string;
@@ -11,7 +149,7 @@ export interface EngagementConfig {
   goal_label: string;
   milestones_enabled: boolean;
   wall_layout: WallLayoutMode;
-  wall_style: 'classic' | 'corkboard';
+  wall_style: WallStyle;
   show_message_ticker: boolean;
 }
 
@@ -56,7 +194,7 @@ export const engagementConfigSchema = z.object({
     .default(DEFAULT_ENGAGEMENT_CONFIG.goal_label),
   milestones_enabled: z.boolean().default(DEFAULT_ENGAGEMENT_CONFIG.milestones_enabled),
   wall_layout: z.enum(['grid', 'collage']).default(DEFAULT_ENGAGEMENT_CONFIG.wall_layout),
-  wall_style: z.enum(['classic', 'corkboard']).default(DEFAULT_ENGAGEMENT_CONFIG.wall_style),
+  wall_style: z.enum(WALL_STYLES).default(DEFAULT_ENGAGEMENT_CONFIG.wall_style),
   show_message_ticker: z.boolean().default(DEFAULT_ENGAGEMENT_CONFIG.show_message_ticker),
 });
 
@@ -103,7 +241,7 @@ export function normalizeEngagementConfig(
         ? DEFAULT_ENGAGEMENT_CONFIG.milestones_enabled
         : Boolean(raw.milestones_enabled),
     wall_layout: raw.wall_layout === 'collage' ? 'collage' : 'grid',
-    wall_style: raw.wall_style === 'corkboard' ? 'corkboard' : 'classic',
+    wall_style: isWallStyle(raw.wall_style) ? raw.wall_style : DEFAULT_ENGAGEMENT_CONFIG.wall_style,
     show_message_ticker: Boolean(raw.show_message_ticker),
   };
 }

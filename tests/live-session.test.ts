@@ -65,7 +65,7 @@ test('Wall switches style live without interrupting the current spotlight', asyn
   t.after(wall.start());
   await wall.actions.resync();
   emit({ type: 'pledge:created', pledge: pledge('First', '1') });
-  for (const wall_style of ['corkboard', 'classic'] as const) {
+  for (const wall_style of ['corkboard', 'pegboard', 'guestbook', 'plaques', 'gala', 'blueprint', 'classic'] as const) {
     emit({ type: 'session:updated', session: {
       ...session, engagement_config: { ...session.engagement_config, wall_style },
     } });

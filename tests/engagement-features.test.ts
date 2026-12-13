@@ -2,12 +2,15 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_ENGAGEMENT_CONFIG,
+  WALL_STYLES,
+  WALL_STYLE_OPTIONS,
   computeCollagePlacements,
   computeGoalProgress,
   computeMilestoneThresholds,
   detectCrossedMilestone,
   engagementConfigSchema,
   formatHashtag,
+  getWallStyleOption,
   normalizeEngagementConfig,
 } from '@/lib/engagement';
 import {
@@ -59,13 +62,48 @@ describe('Engagement config, hashtags, goal milestones, and collage layout', () 
     assert.deepEqual(normalizeEngagementConfig(null), DEFAULT_ENGAGEMENT_CONFIG);
   });
 
-  it('defaults old and new sessions to Classic and retains Corkboard independently of layout', () => {
+  it('defaults old and new sessions to Classic and supports all themed wall styles independently of layout', () => {
+    assert.deepEqual(WALL_STYLES, [
+      'classic',
+      'corkboard',
+      'pegboard',
+      'guestbook',
+      'plaques',
+      'gala',
+      'blueprint',
+    ]);
+    assert.deepEqual(
+      WALL_STYLE_OPTIONS.map((option) => option.value),
+      [...WALL_STYLES]
+    );
+    for (const option of WALL_STYLE_OPTIONS) {
+      assert.ok(option.label.trim().length > 0);
+      assert.ok(option.animationLabel.trim().length > 0);
+      for (const key of ['board', 'boardBorder', 'card', 'cardBorder', 'ink', 'accent'] as const) {
+        assert.match(option.preview[key], /^#[0-9a-fA-F]{6}$/);
+      }
+    }
+    const animationLabels = new Set(WALL_STYLE_OPTIONS.map((option) => option.animationLabel));
+    assert.equal(animationLabels.size, WALL_STYLE_OPTIONS.length);
+    assert.equal(getWallStyleOption('gala').label, 'Gala');
+    assert.equal(getWallStyleOption('blueprint').animationLabel, 'Plotter scan');
+    assert.equal(getWallStyleOption(undefined).value, 'classic');
+    assert.equal(getWallStyleOption('unknown' as never).value, 'classic');
+
     assert.equal(createSessionSchema.parse({}).engagement_config.wall_style, 'classic');
     assert.equal(normalizeEngagementConfig({ wall_layout: 'collage' }).wall_style, 'classic');
-    const saved = engagementConfigSchema.parse({ wall_style: 'corkboard', wall_layout: 'collage' });
-    assert.equal(normalizeEngagementConfig(saved).wall_style, 'corkboard');
-    assert.equal(saved.wall_layout, 'collage');
+
+    for (const wall_style of WALL_STYLES) {
+      const saved = engagementConfigSchema.parse({ wall_style, wall_layout: 'collage' });
+      assert.equal(normalizeEngagementConfig(saved).wall_style, wall_style);
+      assert.equal(saved.wall_layout, 'collage');
+    }
+
     assert.equal(engagementConfigSchema.safeParse({ wall_style: 'unknown' }).success, false);
+    assert.equal(
+      normalizeEngagementConfig({ wall_style: 'unknown' as never }).wall_style,
+      'classic'
+    );
   });
 
   it('normalizes event hashtags consistently', () => {

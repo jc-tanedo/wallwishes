@@ -50,7 +50,7 @@ import {
   WallStyleSelector,
 } from '@/components/SessionSettingsFields';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { corkboardBackground, noteBackground } from '@/lib/corkboard';
+import { getWallStyle } from '@/lib/wall-styles';
 import { getRecentSessions, removeRecentSession, saveRecentSession, type RecentSessionEntry } from '@/lib/recent-sessions';
 import {
   DEFAULT_ENGAGEMENT_CONFIG,
@@ -93,7 +93,8 @@ export function Dashboard({ role }: { role: DashboardRole }) {
   const [kioskConfig, setKioskConfig] = useState<KioskConfig>(DEFAULT_KIOSK_CONFIG);
   const [engagementConfig, setEngagementConfig] =
     useState<EngagementConfig>(DEFAULT_ENGAGEMENT_CONFIG);
-  const isCorkboard = engagementConfig.wall_style === 'corkboard';
+  const wallStyleSpec = getWallStyle(engagementConfig.wall_style);
+  const isThemedStyle = Boolean(wallStyleSpec);
   const [fieldsConfig, setFieldsConfig] = useState<FieldsConfig>(DEFAULT_FIELDS_CONFIG);
   const [activePreset, setActivePreset] = useState<'standard' | 'keynote' | 'goal' | 'board'>(
     'standard'
@@ -487,7 +488,7 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                   </span>
                   <div
                     className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] p-2 shadow-xs"
-                    style={isCorkboard ? { background: corkboardBackground } : undefined}
+                    style={wallStyleSpec ? { background: wallStyleSpec.boardBackground } : undefined}
                   >
                     {showShowcaseHeader && (
                       <div className="mb-1.5 flex items-center justify-between rounded-lg bg-[var(--md-sys-color-primary)] px-2 py-1 text-[10px] font-bold text-[var(--md-sys-color-on-primary)]">
@@ -509,12 +510,12 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                         <div
                           key={idx}
                           style={{
-                            background: isCorkboard ? noteBackground(String(idx)) : undefined,
+                            background: wallStyleSpec ? wallStyleSpec.cardBackground(String(idx)) : undefined,
                             transform: engagementConfig.wall_layout === 'collage' ? `rotate(${deg}deg)` : undefined,
                           }}
                           className={[
                             'flex items-center justify-center rounded-lg p-1',
-                            isCorkboard || floatingSignatures
+                            isThemedStyle || floatingSignatures
                               ? ''
                               : 'border border-[var(--md-sys-color-outline-variant)] bg-white',
                           ].join(' ')}
@@ -523,7 +524,7 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                             <path
                               d="M 6 16 Q 16 4 28 14 T 52 10"
                               stroke={
-                                isCorkboard ? '#000' : floatingSignatures ? 'var(--md-sys-color-on-surface)' : '#111827'
+                                wallStyleSpec ? wallStyleSpec.inkColor : floatingSignatures ? 'var(--md-sys-color-on-surface)' : '#111827'
                               }
                               strokeWidth="2.4"
                               strokeLinecap="round"
@@ -549,7 +550,7 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                   description="Custom logo, Classic floating ink, header banner, and names"
                   summaryBadge={[
                     logoDataUrl ? 'Logo' : null,
-                    isCorkboard ? 'Corkboard' : floatingSignatures ? 'Floating ink' : 'Paper cards',
+                    wallStyleSpec ? wallStyleSpec.label : floatingSignatures ? 'Floating ink' : 'Paper cards',
                     showShowcaseHeader ? 'Header' : null,
                     showPledgeNames ? 'Names' : 'Signatures only',
                   ]
@@ -561,10 +562,10 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                   <LogoUploader value={logoDataUrl} onChange={setLogoDataUrl} />
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <label className="flex items-center justify-between gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] px-3 py-2.5 text-sm font-medium">
-                      <span>Floating ink{isCorkboard && ' (Classic only)'}</span>
+                      <span>Floating ink{isThemedStyle && ' (Classic only)'}</span>
                       <Switch
-                        disabled={isCorkboard}
-                        selected={!isCorkboard && floatingSignatures}
+                        disabled={isThemedStyle}
+                        selected={!isThemedStyle && floatingSignatures}
                         onChange={(_ev, value) => setFloatingSignatures(value)}
                       />
                     </label>

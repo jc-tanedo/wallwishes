@@ -24,7 +24,7 @@ import { AnimatedSignature } from '@/components/AnimatedSignature';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ShowcaseBackgroundLayer } from '@/components/ShowcaseBackgroundLayer';
 import { computeGoalProgress } from '@/lib/engagement';
-import { corkboardBackground, noteBackground, noteTilt } from '@/lib/corkboard';
+import { getWallStyle, getWallStyleAnimation, type WallOverlayEffect } from '@/lib/wall-styles';
 import { useWallScreen } from '@/lib/live-session/react';
 import { wallCollagePage } from '@/lib/live-session/wall';
 import { computeWallGridGeometry } from '@/lib/wall-layout';
@@ -62,6 +62,21 @@ interface SpotlightLanding {
   pledge: PledgePublic;
   from: SignaturePosition;
   to: SignaturePosition;
+}
+
+function WallOverlayLayer({ effect }: { effect: WallOverlayEffect }) {
+  if (effect === 'none') return null;
+  const cls =
+    effect === 'gold-sheen'
+      ? 'wall-fx-sheen'
+      : effect === 'blueprint-scan'
+        ? 'wall-fx-scan'
+        : 'wall-fx-parchment';
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]">
+      <div className={cls} />
+    </div>
+  );
 }
 
 export default function ShowcaseWallPage() {
@@ -190,8 +205,10 @@ export default function ShowcaseWallPage() {
   } = session;
 
   const isCollageLayout = engagementConfig.wall_layout === 'collage';
-  const corkboard = engagementConfig.wall_style === 'corkboard';
-  const floatingSignatures = floatingInk || corkboard;
+  const wallStyle = engagementConfig.wall_style ?? 'classic';
+  const styleSpec = getWallStyle(wallStyle);
+  const styleAnim = getWallStyleAnimation(wallStyle, Boolean(reduceMotion));
+  const floatingSignatures = floatingInk || Boolean(styleSpec);
   const goalProgress = computeGoalProgress(pledges.length, engagementConfig);
   const activeTickerPledge = tickerEnabled
     ? tickerPledges[tickerIndex % tickerPledges.length]
@@ -204,7 +221,7 @@ export default function ShowcaseWallPage() {
       onPointerDown={revealHud}
       className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] select-none"
     >
-      {!corkboard && <ShowcaseBackgroundLayer background={session.showcase_background} />}
+      {!styleSpec && <ShowcaseBackgroundLayer background={session.showcase_background} />}
       {showShowcaseHeader && (
         <header
           className="showcase-header-colors relative shrink-0 border-b-4 border-[var(--md-sys-color-tertiary)] px-6 py-4 shadow-md sm:px-10 sm:py-5"
@@ -264,9 +281,9 @@ export default function ShowcaseWallPage() {
       {/* Main Signature Grid Wall */}
       <main
         className="relative flex min-h-0 flex-1 flex-col px-5 py-5 sm:px-10 sm:py-7"
-        style={corkboard ? { background: corkboardBackground } : undefined}
+        style={styleSpec ? { background: styleSpec.boardBackground } : undefined}
       >
-        {corkboard && <ShowcaseBackgroundLayer background={session.showcase_background} />}
+        {styleSpec && <ShowcaseBackgroundLayer background={session.showcase_background} />}
         {goalProgress.enabled && (
           <div className="relative z-10 mx-auto mb-4 flex w-full max-w-4xl items-center gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]/90 px-4 py-2.5 shadow-xs backdrop-blur-sm">
             <div className="flex shrink-0 items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-primary)] sm:text-sm">
@@ -293,14 +310,20 @@ export default function ShowcaseWallPage() {
         )}
 
         {pledges.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
+          <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-4 text-center">
             <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]">
               <Sparkles className="h-10 w-10" />
             </div>
-            <h2 className="font-brand text-2xl font-bold sm:text-3xl">
+            <h2
+              style={styleSpec ? { color: styleSpec.boardTextColor } : undefined}
+              className="font-brand text-2xl font-bold sm:text-3xl"
+            >
               Waiting for the first pledge…
             </h2>
-            <p className="max-w-lg text-sm text-[var(--md-sys-color-on-surface-variant)] sm:text-base">
+            <p
+              style={styleSpec ? { color: styleSpec.boardSubTextColor } : undefined}
+              className="max-w-lg text-sm text-[var(--md-sys-color-on-surface-variant)] sm:text-base"
+            >
               As soon as guests sign at the kiosk, their signature will spotlight here and join the
               wall.
             </p>
@@ -308,12 +331,12 @@ export default function ShowcaseWallPage() {
         ) : (
           <AnimatePresence mode="wait">
             <motion.div
-              key={`${safePage}-${engagementConfig.wall_layout}`}
+              key={`${safePage}-${engagementConfig.wall_layout}-${wallStyle}`}
               ref={gridRef}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.35, ease: [0.2, 0, 0, 1] }}
+              initial={styleAnim.pageTransition.initial}
+              animate={styleAnim.pageTransition.animate}
+              exit={styleAnim.pageTransition.exit}
+              transition={styleAnim.pageTransition.transition}
               style={
                 isCollageLayout
                   ? undefined
@@ -325,81 +348,152 @@ export default function ShowcaseWallPage() {
               className={
                 isCollageLayout
                   ? 'relative h-full w-full flex-1'
-                  : corkboard
+                  : styleSpec
                     ? 'relative grid h-full w-full flex-1 gap-2 sm:gap-4 [container-type:size]'
                     : 'grid h-full w-full flex-1 gap-4 sm:gap-6'
               }
             >
               {visibleSlice.map((pledge, idx) => {
                 const isNew = pledge.id === highlightedId;
+                const isLandingOrSpotlit =
+                  activeSpotlight?.id === pledge.id || landing?.pledge.id === pledge.id;
                 const displayName = showPledgeNames && pledge.name;
                 const placement = isCollageLayout ? collagePlacements[idx] : null;
+                const baseTilt = placement || !styleSpec ? 0 : styleSpec.tilt(pledge.id);
+                const cardEnterAnim = styleAnim.cardEnter(idx, baseTilt);
+                const { transition: cardHighlightTransition, ...cardHighlightTarget } =
+                  styleAnim.cardHighlight(baseTilt);
+                const cardAnimate =
+                  !styleSpec || reduceMotion
+                    ? undefined
+                    : isNew
+                      ? cardHighlightTarget
+                      : styleAnim.ambientSway && !isLandingOrSpotlit
+                        ? {
+                            opacity: 1,
+                            x: 0,
+                            y: 0,
+                            scale: 1,
+                            rotate: [baseTilt - 1.1, baseTilt + 1.1, baseTilt - 1.1],
+                          }
+                        : {
+                            opacity: 1,
+                            x: 0,
+                            y: 0,
+                            scale: 1,
+                            rotate: baseTilt,
+                          };
+                const cardTransition =
+                  !styleSpec || reduceMotion
+                    ? undefined
+                    : isNew
+                      ? cardHighlightTransition
+                      : styleAnim.ambientSway && !isLandingOrSpotlit
+                        ? {
+                            duration: styleAnim.ambientSwayDuration(pledge.id),
+                            repeat: Infinity,
+                            ease: 'easeInOut' as const,
+                          }
+                        : cardEnterAnim.transition;
+
                 return (
                   <div
                     key={pledge.id}
                     style={{
-                      ...(corkboard && {
-                        background: noteBackground(pledge.id),
-                        rotate: placement ? undefined : `${noteTilt(pledge.id)}deg`,
-                        maxWidth: placement ? undefined : `${145 / rows}cqh`,
-                        '--md-sys-color-on-surface': '#111827',
-                        '--md-sys-color-on-surface-variant': '#392817',
+                      ...(styleSpec && !placement && {
+                        maxWidth: `${styleSpec.maxWidthFactor / rows}cqh`,
                       }),
                       ...(placement && {
-                            position: 'absolute',
-                            left: `${placement.leftPercent}%`,
-                            top: `${placement.topPercent}%`,
-                            width: `${placement.widthPercent}%`,
-                            height: `${placement.heightPercent}%`,
-                            zIndex: isNew ? 15 : placement.zIndex,
-                            transform: `translate(-50%, -50%) rotate(${placement.rotationDeg}deg) scale(${isNew ? placement.scale * 1.04 : placement.scale})`,
+                        position: 'absolute',
+                        left: `${placement.leftPercent}%`,
+                        top: `${placement.topPercent}%`,
+                        width: `${placement.widthPercent}%`,
+                        height: `${placement.heightPercent}%`,
+                        zIndex: isNew ? 15 : placement.zIndex,
+                        transform: `translate(-50%, -50%) rotate(${placement.rotationDeg}deg) scale(${isNew ? placement.scale * 1.04 : placement.scale})`,
                       }),
                     }}
                     className={[
-                      'flex min-h-0 flex-col justify-between transition-all duration-500',
-                      corkboard
-                        ? 'h-full w-full min-w-0 justify-self-center [container-type:size] drop-shadow-[3px_6px_4px_#38150366]'
-                        : 'p-3 sm:p-4',
-                      floatingSignatures
-                        ? (!placement && isNew ? 'scale-[1.04]' : '')
-                        : 'rounded-[22px] border bg-[var(--md-sys-color-surface-container-lowest)]',
-                      !floatingSignatures && (isNew
-                        ? 'border-[var(--md-sys-color-primary)] ring-4 ring-[var(--md-sys-color-primary)]/25 shadow-lg'
-                        : 'border-[var(--md-sys-color-outline-variant)]/70 shadow-xs'),
+                      'flex min-h-0 flex-col transition-transform duration-500',
+                      styleSpec ? 'h-full w-full min-w-0 justify-self-center' : '',
+                      !styleSpec && floatingSignatures && !placement && isNew ? 'scale-[1.04]' : '',
                     ].filter(Boolean).join(' ')}
                   >
-                    <div
-                      data-signature-id={pledge.id}
+                    <motion.div
+                      initial={styleSpec && !reduceMotion ? cardEnterAnim.initial : undefined}
+                      animate={cardAnimate}
+                      transition={cardTransition}
+                      style={{
+                        ...(styleSpec && {
+                          background: styleSpec.cardBackground(pledge.id),
+                          transformOrigin: styleAnim.transformOrigin,
+                          filter: isNew ? styleSpec.highlightFilter : styleSpec.cardFilter,
+                          '--md-sys-color-on-surface': styleSpec.nameColor,
+                          '--md-sys-color-on-surface-variant': styleSpec.subTextColor,
+                          ...(reduceMotion && !placement ? { rotate: `${baseTilt}deg` } : {}),
+                        }),
+                      } as React.CSSProperties}
                       className={[
-                        'flex min-h-0 flex-1 items-center justify-center overflow-hidden',
-                        corkboard ? 'px-[9%] pt-[15cqh] pb-[6cqh]' : 'p-2',
-                        !floatingSignatures && 'rounded-2xl bg-white shadow-xs ring-1 ring-black/5',
+                        'relative flex h-full w-full min-h-0 flex-col justify-between transition-shadow duration-500',
+                        styleSpec ? '[container-type:size]' : 'p-3 sm:p-4',
+                        !styleSpec &&
+                          !floatingSignatures &&
+                          'rounded-[22px] border bg-[var(--md-sys-color-surface-container-lowest)]',
+                        !styleSpec &&
+                          !floatingSignatures &&
+                          (isNew
+                            ? 'border-[var(--md-sys-color-primary)] ring-4 ring-[var(--md-sys-color-primary)]/25 shadow-lg'
+                            : 'border-[var(--md-sys-color-outline-variant)]/70 shadow-xs'),
                       ].filter(Boolean).join(' ')}
                     >
-                      <AnimatedSignature
-                        strokeData={pledge.signature_strokes}
-                        inkColor={floatingSignatures ? 'var(--md-sys-color-on-surface)' : '#111827'}
+                      {styleSpec && isNew && <WallOverlayLayer effect={styleAnim.overlayEffect} />}
+                      <div
+                        data-signature-id={pledge.id}
+                        style={styleSpec ? { padding: styleSpec.sigPadding } : undefined}
                         className={[
-                          'h-full max-h-full w-full',
-                          (activeSpotlight?.id === pledge.id || landing?.pledge.id === pledge.id) && 'opacity-0',
+                          'flex min-h-0 flex-1 items-center justify-center overflow-hidden',
+                          !styleSpec && 'p-2',
+                          !floatingSignatures && 'rounded-2xl bg-white shadow-xs ring-1 ring-black/5',
                         ].filter(Boolean).join(' ')}
-                      />
-                    </div>
-
-                    {(displayName || pledge.organization) && (
-                      <div className={corkboard ? 'shrink-0 px-[10%] pb-[9cqh] text-center [&>div]:text-[length:min(10cqh,1rem)]! [&>div]:leading-tight' : 'mt-2 shrink-0 pt-1 text-center'}>
-                        {displayName && (
-                          <div className="truncate font-brand text-xs font-bold uppercase tracking-wide text-[var(--md-sys-color-on-surface)] sm:text-sm lg:text-base">
-                            {displayName}
-                          </div>
-                        )}
-                        {pledge.organization && (
-                          <div className="truncate text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] sm:text-xs">
-                            {pledge.organization}
-                          </div>
-                        )}
+                      >
+                        <AnimatedSignature
+                          strokeData={pledge.signature_strokes}
+                          inkColor={
+                            styleSpec
+                              ? styleSpec.inkColor
+                              : floatingSignatures
+                                ? 'var(--md-sys-color-on-surface)'
+                                : '#111827'
+                          }
+                          className={[
+                            'h-full max-h-full w-full',
+                            isLandingOrSpotlit && 'opacity-0',
+                          ].filter(Boolean).join(' ')}
+                        />
                       </div>
-                    )}
+
+                      {(displayName || pledge.organization) && (
+                        <div
+                          style={styleSpec ? { padding: styleSpec.labelPadding } : undefined}
+                          className={
+                            styleSpec
+                              ? 'shrink-0 text-center [&>div]:text-[length:min(10cqh,1rem)]! [&>div]:leading-tight'
+                              : 'mt-2 shrink-0 pt-1 text-center'
+                          }
+                        >
+                          {displayName && (
+                            <div className="truncate font-brand text-xs font-bold uppercase tracking-wide text-[var(--md-sys-color-on-surface)] sm:text-sm lg:text-base">
+                              {displayName}
+                            </div>
+                          )}
+                          {pledge.organization && (
+                            <div className="truncate text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] sm:text-xs">
+                              {pledge.organization}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </motion.div>
                   </div>
                 );
               })}
@@ -435,7 +529,7 @@ export default function ShowcaseWallPage() {
 
         {/* Pagination Dots Footer */}
         {totalPages > 1 && (
-          <div className="mt-4 flex shrink-0 items-center justify-center gap-2">
+          <div className="relative z-10 mt-4 flex shrink-0 items-center justify-center gap-2">
             {Array.from({ length: totalPages }).map((_, idx) => {
               const active = idx === safePage;
               return (
@@ -454,7 +548,10 @@ export default function ShowcaseWallPage() {
                 />
               );
             })}
-            <span className="ml-2 text-xs font-semibold text-[var(--md-sys-color-on-surface-variant)]">
+            <span
+              style={styleSpec ? { color: styleSpec.boardSubTextColor } : undefined}
+              className="ml-2 text-xs font-semibold text-[var(--md-sys-color-on-surface-variant)]"
+            >
               Page {safePage + 1} / {totalPages}
             </span>
           </div>
@@ -519,22 +616,38 @@ export default function ShowcaseWallPage() {
             className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 backdrop-blur-md"
           >
             <motion.div
-              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.84, y: 32 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 280, damping: 24 }}
-              style={corkboard ? { background: noteBackground(activeSpotlight.id) } : undefined}
+              initial={styleAnim.spotlightEnter.initial}
+              animate={styleAnim.spotlightEnter.animate}
+              exit={styleAnim.spotlightEnter.exit}
+              transition={styleAnim.spotlightEnter.transition}
+              style={
+                styleSpec
+                  ? {
+                      background: styleSpec.cardBackground(activeSpotlight.id),
+                      color: styleSpec.nameColor,
+                      transformOrigin: styleAnim.transformOrigin,
+                      padding: styleSpec.spotlightPadding,
+                      filter: 'drop-shadow(0 25px 35px rgba(0, 0, 0, 0.45))',
+                    }
+                  : undefined
+              }
               className={[
-                'flex w-full max-w-4xl flex-col items-center gap-6 p-8 text-center sm:p-12',
-                corkboard ? 'text-[#111827] !pt-24 !pb-16 drop-shadow-2xl' : mode === 'light'
-                  ? 'rounded-[40px] bg-white text-black shadow-2xl'
-                  : floatingSignatures
-                    ? 'text-white'
-                    : 'rounded-[40px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--md-sys-color-on-surface)] shadow-2xl',
-              ].join(' ')}
+                'relative flex w-full max-w-4xl flex-col items-center gap-6 text-center',
+                styleSpec
+                  ? ''
+                  : mode === 'light'
+                    ? 'rounded-[40px] bg-white p-8 text-black shadow-2xl sm:p-12'
+                    : floatingSignatures
+                      ? 'p-8 text-white sm:p-12'
+                      : 'rounded-[40px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-8 text-[var(--md-sys-color-on-surface)] shadow-2xl sm:p-12',
+              ].filter(Boolean).join(' ')}
             >
+              {styleSpec && <WallOverlayLayer effect={styleAnim.overlayEffect} />}
               {showShowcaseHeader && (
-                <div className="inline-flex items-center gap-2 rounded-full bg-[var(--md-sys-color-primary-container)] px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-[var(--md-sys-color-on-primary-container)]">
+                <div
+                  style={styleSpec?.spotlightBadgeStyle}
+                  className="relative z-10 inline-flex items-center gap-2 rounded-full bg-[var(--md-sys-color-primary-container)] px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-[var(--md-sys-color-on-primary-container)]"
+                >
                   <Sparkles className="h-4 w-4" />
                   <span>New Pledge Spotlight</span>
                 </div>
@@ -557,7 +670,14 @@ export default function ShowcaseWallPage() {
                   key={activeSpotlight.id}
                   strokeData={activeSpotlight.signature_strokes}
                   animate={true}
-                  inkColor={corkboard || mode === 'light' || !floatingSignatures ? '#000000' : '#FFFFFF'}
+                  animationStyle={styleAnim.signatureAnimation}
+                  inkColor={
+                    styleSpec
+                      ? styleSpec.inkColor
+                      : mode === 'light' || !floatingSignatures
+                        ? '#000000'
+                        : '#FFFFFF'
+                  }
                   className="mx-auto h-52 w-full sm:h-72"
                 />
               </motion.div>
@@ -613,7 +733,7 @@ export default function ShowcaseWallPage() {
             scale: landing.to.width / landing.from.width,
             color: [landing.from.ink, landing.from.ink, landing.to.ink],
           }}
-          transition={{ duration: 0.48, ease: [0.4, 0, 0.2, 1], times: [0, 0.45, 1] }}
+          transition={styleAnim.landingTransition}
           onAnimationComplete={() => {
             finishLanding(landing.pledge.id);
             setLandingMeasurement(null);

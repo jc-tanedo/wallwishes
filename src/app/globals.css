@@ -60,3 +60,82 @@ h4,
   background: linear-gradient(95deg, var(--md-sys-color-primary-container), var(--md-sys-color-secondary-container));
   color: var(--md-sys-color-on-primary-container);
 }
+
+@keyframes wall-gold-sheen {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes wall-blueprint-scan {
+  0% {
+    transform: translateY(-10%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateY(110%);
+    opacity: 0;
+  }
+}
+
+@keyframes wall-parchment-glow {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.wall-fx-sheen {
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(250, 229, 162, 0.24), transparent);
+  animation: wall-gold-sheen 1.8s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
+}
+
+.wall-fx-scan {
+  position: absolute;
+  inset: 0;
+  height: 16%;
+  background: linear-gradient(180deg, transparent, rgba(168, 212, 255, 0.24), rgba(255, 255, 255, 0.45), transparent);
+  border-bottom: 1px solid rgba(214, 238, 255, 0.65);
+  animation: wall-blueprint-scan 1.15s cubic-bezier(0.19, 1, 0.22, 1) 0.05s both;
+}
+
+.wall-fx-parchment {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 242, 206, 0.42), transparent 72%);
+  animation: wall-parchment-glow 1.5s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wall-fx-sheen,
+  .wall-fx-scan,
+  .wall-fx-parchment {
+    animation: none;
+    opacity: 0;
+  }
+}

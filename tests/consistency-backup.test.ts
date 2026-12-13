@@ -42,15 +42,17 @@ function makeBackupHeader() {
 }
 
 describe('Backup pledge limit and batched DB import', () => {
-  it('restores Corkboard from backups and uses Classic for legacy backups', () => {
+  it('restores all wall styles from backups and uses Classic for legacy backups', () => {
     const header = makeBackupHeader();
     const backup = { ...header, pledges: [makeValidBackupPledge(0)] };
     const legacy = sessionBackupSchema.parse(backup);
     assert.equal(normalizeEngagementConfig(legacy.session.engagement_config).wall_style, 'classic');
-    const restored = sessionBackupSchema.parse({
-      ...backup, session: { ...header.session, engagement_config: { wall_style: 'corkboard' } },
-    });
-    assert.equal(normalizeEngagementConfig(restored.session.engagement_config).wall_style, 'corkboard');
+    for (const wall_style of ['corkboard', 'pegboard', 'guestbook', 'plaques', 'gala', 'blueprint'] as const) {
+      const restored = sessionBackupSchema.parse({
+        ...backup, session: { ...header.session, engagement_config: { wall_style } },
+      });
+      assert.equal(normalizeEngagementConfig(restored.session.engagement_config).wall_style, wall_style);
+    }
   });
 
   it('enforces MAX_BACKUP_PLEDGES on sessionBackupSchema', () => {

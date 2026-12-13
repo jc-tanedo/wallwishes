@@ -32,6 +32,7 @@ import {
   DEFAULT_ENGAGEMENT_CONFIG,
   DEFAULT_FIELDS_CONFIG,
   DEFAULT_KIOSK_CONFIG,
+  WALL_STYLE_OPTIONS,
   engagementConfigSchema,
   kioskConfigSchema,
   type EngagementConfig,
@@ -240,10 +241,13 @@ export default function CreateWallScreen() {
     }
   };
 
-  const isCorkboard = engagementConfig.wall_style === 'corkboard';
+  const currentWallStyle = engagementConfig.wall_style ?? 'classic';
+  const isThemedStyle = currentWallStyle !== 'classic';
+  const wallStyleLabel =
+    WALL_STYLE_OPTIONS.find((opt) => opt.value === currentWallStyle)?.label ?? 'Classic';
   const brandingSummary = [
     logoDataUrl ? 'Logo' : null,
-    isCorkboard ? 'Corkboard' : floatingSignatures ? 'Floating ink' : 'Paper cards',
+    isThemedStyle ? wallStyleLabel : floatingSignatures ? 'Floating ink' : 'Paper cards',
     engagementConfig.wall_layout === 'collage' ? 'Collage' : 'Grid',
     defaultTheme === 'dark' ? 'Dark' : 'Light',
   ]
@@ -534,11 +538,11 @@ export default function CreateWallScreen() {
                 <WallStyleSelector engagementConfig={engagementConfig} setEngagementConfig={setEngagementConfig} />
                 <M3SwitchRow
                   title="Floating ink signatures"
-                  description={isCorkboard
-                    ? 'Floating ink is only available in Classic. Corkboard always uses pinned notes.'
+                  description={isThemedStyle
+                    ? `Floating ink is only available in Classic. ${wallStyleLabel} uses its own themed card frame.`
                     : 'Render signatures directly onto the wall canvas without white paper cards.'}
-                  disabled={isCorkboard}
-                  value={!isCorkboard && floatingSignatures}
+                  disabled={isThemedStyle}
+                  value={!isThemedStyle && floatingSignatures}
                   onValueChange={setFloatingSignatures}
                 />
                 <M3SwitchRow

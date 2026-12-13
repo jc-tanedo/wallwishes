@@ -1,9 +1,11 @@
 'use client';
 
-import type { Dispatch, SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Button, ButtonGroup, Chip, Slider, Switch, TextField } from 'm3-expressive-react';
-import type { EngagementConfig, FieldsConfig, KioskConfig } from '@/lib/types';
+import { ChevronRight, Sparkles } from 'lucide-react';
+import { getWallStyleOption, type EngagementConfig, type FieldsConfig, type KioskConfig } from '@/lib/types';
 import { DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
+import { WallStyleGalleryDialog, WallStyleThumbnail } from '@/components/WallStyleGalleryDialog';
 
 export function SessionSafetyFields({ kioskConfig, setKioskConfig, requireModeration, setRequireModeration, customAttractText = false }: {
   kioskConfig: KioskConfig;
@@ -136,23 +138,63 @@ export function WallStyleSelector({ engagementConfig, setEngagementConfig, size 
   setEngagementConfig: Dispatch<SetStateAction<EngagementConfig>>;
   size?: 'xs' | 'sm';
 }) {
+  const [open, setOpen] = useState(false);
+  const current = engagementConfig.wall_style ?? 'classic';
+  const selectedOption = getWallStyleOption(current);
+
   return (
-    <ButtonGroup
-      variant="connected"
-      size={size}
-      selectionMode="single"
-      selectionRequired
-      aria-label="Showcase wall style"
-      value={engagementConfig.wall_style ?? 'classic'}
-      onChange={(_ev, val) => {
-        if (val === 'classic' || val === 'corkboard') {
-          setEngagementConfig((prev) => ({ ...prev, wall_style: val }));
-        }
-      }}
-    >
-      <Button type="button" value="classic" variant="outlined" size={size}>Classic</Button>
-      <Button type="button" value="corkboard" variant="outlined" size={size}>Corkboard</Button>
-    </ButtonGroup>
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Showcase wall style: ${selectedOption.label}. Open style gallery`}
+        onClick={() => setOpen(true)}
+        className={[
+          'flex w-full items-center gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]/60 text-left transition-colors cursor-pointer hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]',
+          size === 'xs' ? 'p-2' : 'p-2.5',
+        ].join(' ')}
+      >
+        <WallStyleThumbnail
+          style={current}
+          layout={engagementConfig.wall_layout}
+          compact
+          className={size === 'xs' ? 'h-10 w-16 shrink-0 rounded-lg' : 'h-12 w-20 shrink-0 rounded-xl'}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-brand text-sm font-bold text-[var(--md-sys-color-on-surface)]">
+              {selectedOption.label}
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-secondary-container)] px-2 py-0.5 text-[10px] font-semibold text-[var(--md-sys-color-on-secondary-container)]">
+              <Sparkles className="h-2.5 w-2.5" />
+              {selectedOption.animationLabel}
+            </span>
+          </div>
+          <p
+            className={
+              size === 'xs'
+                ? 'truncate text-[11px] text-[var(--md-sys-color-on-surface-variant)]'
+                : 'mt-0.5 truncate text-xs text-[var(--md-sys-color-on-surface-variant)]'
+            }
+          >
+            {selectedOption.description}
+          </p>
+        </div>
+        <span className="flex shrink-0 items-center gap-0.5 pr-1 text-xs font-semibold text-[var(--md-sys-color-primary)]">
+          <span>Browse</span>
+          <ChevronRight className="h-4 w-4 shrink-0" />
+        </span>
+      </button>
+
+      <WallStyleGalleryDialog
+        open={open}
+        value={current}
+        wallLayout={engagementConfig.wall_layout}
+        onSelect={(wall_style) => setEngagementConfig((prev) => ({ ...prev, wall_style }))}
+        onClose={() => setOpen(false)}
+      />
+    </>
   );
 }
 
@@ -197,7 +239,7 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
           <div>
             <div className="text-sm font-semibold">Showcase Wall Style</div>
             <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-              Corkboard pins each signature to a note. Floating ink is only available in Classic.
+              Pick a themed surface with matching showcase animations and poster exports. Floating ink is only available in Classic.
             </p>
           </div>
           <WallStyleSelector engagementConfig={engagementConfig} setEngagementConfig={setEngagementConfig} />

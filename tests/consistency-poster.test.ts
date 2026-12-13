@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { generateColorScheme } from 'm3-expressive-react';
 import { generateWallPosterPdf, generateWallPosterPng, generateWallPosterSvg, generateZipBundle } from '@/lib/exports';
+import { getWallStyle } from '@/lib/wall-styles';
 import {
   DEFAULT_ENGAGEMENT_CONFIG,
   DEFAULT_FIELDS_CONFIG,
@@ -89,6 +90,42 @@ describe('Poster SVG and PNG consistency with showcase settings', () => {
       assert.doesNotMatch(svg, /SIGNER|Org 3/);
       assert.ok(generateWallPosterPng(session, pledges, 'dark').length > 1000);
       assert.ok((await generateWallPosterPdf(session, pledges, 'light')).length > 1000);
+    }
+  });
+
+  it('prints only visible pledges on themed cards across all new wall styles and layouts', async () => {
+    const pledges = [makePledge(1), makePledge(2), makePledge(3, { is_hidden: true })];
+    const newStyles = ['pegboard', 'guestbook', 'plaques', 'gala', 'blueprint'] as const;
+
+    for (const wall_style of newStyles) {
+      const styleSpec = getWallStyle(wall_style)!;
+      for (const wall_layout of ['grid', 'collage'] as const) {
+        const session = makeSession({
+          engagement_config: { ...DEFAULT_ENGAGEMENT_CONFIG, wall_layout, wall_style },
+          show_pledge_names: false,
+          floating_signatures: wall_layout === 'grid',
+        });
+        const svg = generateWallPosterSvg(session, pledges, 'dark');
+        assert.match(svg, new RegExp(`id="${wall_style}"`));
+        assert.equal(
+          svg.match(new RegExp(`class="wall-card wall-card-${wall_style}"`, 'g'))?.length,
+          2,
+          `Expected 2 cards for ${wall_style} (${wall_layout})`
+        );
+        assert.equal(
+          svg.includes(`fill="${styleSpec.inkColor}"`),
+          true,
+          `Expected signature inkColor ${styleSpec.inkColor} for ${wall_style}`
+        );
+        assert.match(svg, /Org 2/);
+        assert.doesNotMatch(svg, /SIGNER|Org 3/);
+
+        const png = generateWallPosterPng(session, pledges, 'dark');
+        assert.deepEqual([...png.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+
+        const pdf = await generateWallPosterPdf(session, pledges, 'light');
+        assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+      }
     }
   });
 

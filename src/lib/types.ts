@@ -1,9 +1,16 @@
 import { z } from 'zod';
 import {
   DEFAULT_ENGAGEMENT_CONFIG,
+  WALL_STYLES,
+  WALL_STYLE_OPTIONS,
   engagementConfigSchema,
+  getWallStyleOption,
+  isWallStyle,
   type EngagementConfig,
   type WallLayoutMode,
+  type WallStyle,
+  type WallStyleOption,
+  type WallStylePreviewPalette,
 } from './engagement';
 import {
   DEFAULT_KIOSK_CONFIG,
@@ -16,9 +23,16 @@ import {
 
 export {
   DEFAULT_ENGAGEMENT_CONFIG,
+  WALL_STYLES,
+  WALL_STYLE_OPTIONS,
   engagementConfigSchema,
+  getWallStyleOption,
+  isWallStyle,
   type EngagementConfig,
   type WallLayoutMode,
+  type WallStyle,
+  type WallStyleOption,
+  type WallStylePreviewPalette,
   DEFAULT_KIOSK_CONFIG,
   kioskConfigSchema,
   type KioskConfig,

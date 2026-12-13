@@ -1,7 +1,8 @@
-import React, { type Dispatch, type SetStateAction } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useState, type Dispatch, type SetStateAction } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronRight, Sparkles } from 'lucide-react-native';
 import { DEFAULT_PLEDGE_STATEMENT, SESSION_NUMBER_SETTINGS } from '@wallwishes/session-config';
-import type { EngagementConfig, FieldsConfig, KioskConfig, ThemeMode } from '@wallwishes/types';
+import { getWallStyleOption, type EngagementConfig, type FieldsConfig, type KioskConfig, type ThemeMode } from '@wallwishes/types';
 import { FONTS, useAppTheme } from '@/context/ThemeContext';
 import { ImageUploadCard } from './ImageUploadCard';
 import { M3Chip } from './M3Chip';
@@ -10,6 +11,7 @@ import { M3SliderRow } from './M3SliderRow';
 import { M3SwitchRow } from './M3SwitchRow';
 import { M3TextField } from './M3TextField';
 import { SeedColorPicker } from './SeedColorPicker';
+import { WallStyleGalleryModal, WallStylePreviewSwatch } from './WallStyleGalleryModal';
 
 export function SessionBrandingSection({
   title,
@@ -125,7 +127,7 @@ export function SessionLayoutTimingSection({
     <View style={styles.section}>
       <M3SwitchRow
         title="Floating signatures"
-        description="In Classic, show signatures without paper cards. Corkboard always uses pinned notes."
+        description="In Classic, show signatures without paper cards. Themed styles use their own board and card frames."
         value={floatingSignatures}
         onValueChange={setFloatingSignatures}
       />
@@ -293,19 +295,67 @@ export function WallStyleSelector({ engagementConfig, setEngagementConfig }: {
   setEngagementConfig: Dispatch<SetStateAction<EngagementConfig>>;
 }) {
   const { palette } = useAppTheme();
+  const [open, setOpen] = useState(false);
+  const current = engagementConfig.wall_style ?? 'classic';
+  const selectedOption = getWallStyleOption(current);
 
   return (
     <View style={styles.fieldGroup}>
       <Text style={[styles.groupLabel, { color: palette.onSurface, fontFamily: FONTS.bodyBold }]}>
         Showcase Wall Style
       </Text>
-      <M3SegmentedButtons
-        value={engagementConfig.wall_style ?? 'classic'}
-        onChange={(val) => setEngagementConfig((prev) => ({ ...prev, wall_style: val }))}
-        options={[
-          { value: 'classic', label: 'Classic' },
-          { value: 'corkboard', label: 'Corkboard' },
+      <Pressable
+        onPress={() => setOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={`Showcase wall style: ${selectedOption.label}. Open style gallery`}
+        style={({ pressed }) => [
+          styles.styleTrigger,
+          {
+            borderColor: palette.outlineVariant,
+            backgroundColor: palette.surfaceContainerLow,
+            opacity: pressed ? 0.85 : 1,
+          },
         ]}
+      >
+        <WallStylePreviewSwatch style={current} compact />
+        <View style={styles.styleTriggerMeta}>
+          <View style={styles.styleTriggerHeader}>
+            <Text
+              numberOfLines={1}
+              style={[styles.styleTriggerTitle, { color: palette.onSurface, fontFamily: FONTS.brandBold }]}
+            >
+              {selectedOption.label}
+            </Text>
+            <View style={[styles.styleAnimPill, { backgroundColor: palette.secondaryContainer }]}>
+              <Sparkles size={10} color={palette.onSecondaryContainer} />
+              <Text
+                numberOfLines={1}
+                style={[styles.styleAnimText, { color: palette.onSecondaryContainer, fontFamily: FONTS.bodyMedium }]}
+              >
+                {selectedOption.animationLabel}
+              </Text>
+            </View>
+          </View>
+          <Text
+            numberOfLines={1}
+            style={[styles.styleTriggerDesc, { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular }]}
+          >
+            {selectedOption.description}
+          </Text>
+        </View>
+        <View style={styles.styleTriggerAction}>
+          <Text style={[styles.styleTriggerActionText, { color: palette.primary, fontFamily: FONTS.bodyBold }]}>
+            Gallery
+          </Text>
+          <ChevronRight size={16} color={palette.primary} />
+        </View>
+      </Pressable>
+
+      <WallStyleGalleryModal
+        open={open}
+        value={current}
+        onSelect={(wall_style) => setEngagementConfig((prev) => ({ ...prev, wall_style }))}
+        onClose={() => setOpen(false)}
       />
     </View>
   );
@@ -570,5 +620,48 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+  },
+  styleTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 10,
+  },
+  styleTriggerMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  styleTriggerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  styleTriggerTitle: {
+    fontSize: 14,
+  },
+  styleAnimPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  styleAnimText: {
+    fontSize: 10,
+  },
+  styleTriggerDesc: {
+    fontSize: 12,
+  },
+  styleTriggerAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  styleTriggerActionText: {
+    fontSize: 12,
   },
 });
