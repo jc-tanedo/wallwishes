@@ -10,6 +10,7 @@ import { buildStandaloneSignatureSvg } from './signature';
 import { escapeXml, fitSignatureSvg, truncateText } from './signature-vector';
 import { countSessionPledges, isVisiblePledge, type PledgeRecord, type SessionAdmin, type SessionPublic, type ThemeMode } from './types';
 import { computeCollagePlacements } from './engagement';
+import { boardSvg, noteSvg, noteTilt } from './corkboard';
 import { computeWallGridGeometry } from './wall-layout';
 
 function resolveFontFiles(): string[] {
@@ -309,6 +310,7 @@ export function generateWallPosterSvg(
   visiblePledges = visiblePledges.filter(isVisiblePledge);
   const { cols, rows, perPage, totalPages } = computeWallGridGeometry(visiblePledges.length, session, options);
   const collage = session.engagement_config.wall_layout === 'collage';
+  const corkboard = session.engagement_config.wall_style === 'corkboard';
   const totalRows = collage ? rows * totalPages : Math.max(rows, Math.ceil(visiblePledges.length / cols));
   const padX = 56;
   const padY = 44;
@@ -324,8 +326,8 @@ export function generateWallPosterSvg(
   const headerBg = theme === 'dark' ? scheme['primary-container'] : scheme['primary'];
   const headerBgEnd = theme === 'dark' ? scheme['secondary-container'] : scheme['secondary'];
   const headerText = theme === 'dark' ? scheme['on-primary-container'] : scheme['on-primary'];
-  const inkColor = scheme['on-surface'];
-  const subTextColor = scheme['on-surface-variant'];
+  const inkColor = corkboard ? '#111827' : scheme['on-surface'];
+  const subTextColor = corkboard ? '#392817' : scheme['on-surface-variant'];
   const borderColor = scheme['outline-variant'];
   const accentColor = theme === 'dark' ? scheme['primary'] : scheme['primary-container'];
   const accentText = theme === 'dark' ? scheme['on-primary'] : scheme['on-primary-container'];
@@ -355,6 +357,7 @@ export function generateWallPosterSvg(
   }
 
   parts.push(`  <rect width="${width}" height="${height}" fill="${bgSurface}" />`);
+  if (corkboard) parts.push(boardSvg(height - headerHeight, headerHeight));
 
   if (session.showcase_background) {
     const bg = session.showcase_background;
@@ -448,7 +451,19 @@ export function generateWallPosterSvg(
       let sigBoxH = hasLabel ? (displayName && displayOrg ? 168 : 192) : cellHeight - 24;
       let sigInk = inkColor;
 
-      if (!session.floating_signatures) {
+      if (corkboard) {
+        const noteWidth = Math.min(cellWidth, 320);
+        const noteX = cellX + (cellWidth - noteWidth) / 2;
+        parts.push(
+          `<g transform="rotate(${placement ? 0 : noteTilt(pledge.id)} ${cellX + cellWidth / 2} ${cellY + cellHeight / 2})">`,
+          `<g transform="translate(${noteX} ${cellY})">${noteSvg(pledge.id, idx, noteWidth, cellHeight)}</g>`
+        );
+        sigBoxX = noteX + 20;
+        sigBoxY = cellY + 40;
+        sigBoxW = noteWidth - 40;
+        sigBoxH = hasLabel ? 138 : 176;
+
+      } else if (!session.floating_signatures) {
         const insetH = hasLabel ? 156 : cellHeight - 28;
         parts.push(
           `  <rect x="${cellX.toFixed(1)}" y="${cellY.toFixed(1)}" width="${cellWidth.toFixed(1)}" height="${cellHeight}" rx="20" fill="${cardBg}" stroke="${borderColor}" stroke-width="1.5" />`,
@@ -465,7 +480,7 @@ export function generateWallPosterSvg(
         x: sigBoxX, y: sigBoxY, width: sigBoxW, height: sigBoxH,
       }, sigInk));
 
-      if (!session.floating_signatures && hasLabel) {
+      if (!corkboard && !session.floating_signatures && hasLabel) {
         const lineY = cellY + 184;
         parts.push(
           `  <line x1="${(cellX + 36).toFixed(1)}" y1="${lineY}" x2="${(cellX + cellWidth - 36).toFixed(1)}" y2="${lineY}" stroke="${borderColor}" stroke-width="1" stroke-opacity="0.6" />`
@@ -473,26 +488,30 @@ export function generateWallPosterSvg(
       }
 
       const centerX = cellX + cellWidth / 2;
+      if (corkboard) parts.push('<g transform="translate(0 -12)">');
+      const nameLimit = corkboard ? Math.floor(sigBoxW / 12) : 28;
+      const orgLimit = corkboard ? Math.floor(sigBoxW / 9) : 34;
       if (displayName && displayOrg) {
         parts.push(
-          `  <text x="${centerX.toFixed(1)}" y="${cellY + 212}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${inkColor}">${escapeXml(truncateText(displayName, 28))}</text>`,
-          `  <text x="${centerX.toFixed(1)}" y="${cellY + 234}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="400" font-size="13.5" fill="${subTextColor}">${escapeXml(truncateText(displayOrg, 34))}</text>`
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 212}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${inkColor}">${escapeXml(truncateText(displayName, nameLimit))}</text>`,
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 234}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="400" font-size="13.5" fill="${subTextColor}">${escapeXml(truncateText(displayOrg, orgLimit))}</text>`
         );
       } else if (displayName) {
         parts.push(
-          `  <text x="${centerX.toFixed(1)}" y="${cellY + 220}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${inkColor}">${escapeXml(truncateText(displayName, 28))}</text>`
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 220}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${inkColor}">${escapeXml(truncateText(displayName, nameLimit))}</text>`
         );
       } else if (displayOrg) {
         parts.push(
-          `  <text x="${centerX.toFixed(1)}" y="${cellY + 220}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="500" font-size="14" fill="${subTextColor}">${escapeXml(truncateText(displayOrg, 34))}</text>`
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 220}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="500" font-size="14" fill="${subTextColor}">${escapeXml(truncateText(displayOrg, orgLimit))}</text>`
         );
       }
+      if (corkboard) parts.push('</g></g>');
       if (placement) parts.push('  </g>');
     });
   }
 
   parts.push(
-    `  <text x="64" y="${height - 18}" font-family="Roboto, sans-serif" font-weight="400" font-size="14" fill="${subTextColor}">Session ID: ${escapeXml(session.id)}  •  Generated ${escapeXml(new Date().toISOString().slice(0, 10))}</text>`,
+    `  <text x="64" y="${height - (corkboard ? 40 : 18)}" font-family="Roboto, sans-serif" font-weight="400" font-size="14" fill="${subTextColor}">Session ID: ${escapeXml(session.id)}  •  Generated ${escapeXml(new Date().toISOString().slice(0, 10))}</text>`,
     `</svg>`
   );
 

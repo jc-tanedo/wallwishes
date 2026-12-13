@@ -131,6 +131,31 @@ export function SessionSafetyFields({ kioskConfig, setKioskConfig, requireModera
   );
 }
 
+export function WallStyleSelector({ engagementConfig, setEngagementConfig, size = 'sm' }: {
+  engagementConfig: EngagementConfig;
+  setEngagementConfig: Dispatch<SetStateAction<EngagementConfig>>;
+  size?: 'xs' | 'sm';
+}) {
+  return (
+    <ButtonGroup
+      variant="connected"
+      size={size}
+      selectionMode="single"
+      selectionRequired
+      aria-label="Showcase wall style"
+      value={engagementConfig.wall_style ?? 'classic'}
+      onChange={(_ev, val) => {
+        if (val === 'classic' || val === 'corkboard') {
+          setEngagementConfig((prev) => ({ ...prev, wall_style: val }));
+        }
+      }}
+    >
+      <Button type="button" value="classic" variant="outlined" size={size}>Classic</Button>
+      <Button type="button" value="corkboard" variant="outlined" size={size}>Corkboard</Button>
+    </ButtonGroup>
+  );
+}
+
 export function SessionEngagementFields({ engagementConfig, setEngagementConfig, showLayout = true }: {
   engagementConfig: EngagementConfig;
   setEngagementConfig: Dispatch<SetStateAction<EngagementConfig>>;
@@ -169,6 +194,13 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
               Organic Collage
             </Button>
           </ButtonGroup>
+          <div>
+            <div className="text-sm font-semibold">Showcase Wall Style</div>
+            <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+              Corkboard pins each signature to a note. Floating ink is only available in Classic.
+            </p>
+          </div>
+          <WallStyleSelector engagementConfig={engagementConfig} setEngagementConfig={setEngagementConfig} />
         </div>}
 
         <label className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4 text-sm font-semibold">

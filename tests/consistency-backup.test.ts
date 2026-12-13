@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { BACKUP_IMPORT_BATCH_SIZE, insertPledgesBatch } from '@/lib/db';
+import { normalizeEngagementConfig } from '@/lib/engagement';
 import { DEFAULT_FIELDS_CONFIG, MAX_BACKUP_PLEDGES, sessionBackupSchema } from '@/lib/types';
 
 function makeValidBackupPledge(idx: number) {
@@ -41,6 +42,17 @@ function makeBackupHeader() {
 }
 
 describe('Backup pledge limit and batched DB import', () => {
+  it('restores Corkboard from backups and uses Classic for legacy backups', () => {
+    const header = makeBackupHeader();
+    const backup = { ...header, pledges: [makeValidBackupPledge(0)] };
+    const legacy = sessionBackupSchema.parse(backup);
+    assert.equal(normalizeEngagementConfig(legacy.session.engagement_config).wall_style, 'classic');
+    const restored = sessionBackupSchema.parse({
+      ...backup, session: { ...header.session, engagement_config: { wall_style: 'corkboard' } },
+    });
+    assert.equal(normalizeEngagementConfig(restored.session.engagement_config).wall_style, 'corkboard');
+  });
+
   it('enforces MAX_BACKUP_PLEDGES on sessionBackupSchema', () => {
     assert.equal(MAX_BACKUP_PLEDGES, 10_000);
     assert.equal(BACKUP_IMPORT_BATCH_SIZE, 200);

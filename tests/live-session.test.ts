@@ -59,6 +59,21 @@ function fixture() {
   };
 }
 
+test('Wall switches style live without interrupting the current spotlight', async (t) => {
+  const { ports, emit } = fixture();
+  const wall = createWallController(session.id, ports);
+  t.after(wall.start());
+  await wall.actions.resync();
+  emit({ type: 'pledge:created', pledge: pledge('First', '1') });
+  for (const wall_style of ['corkboard', 'classic'] as const) {
+    emit({ type: 'session:updated', session: {
+      ...session, engagement_config: { ...session.engagement_config, wall_style },
+    } });
+    assert.equal(wall.getSnapshot().session?.engagement_config.wall_style, wall_style);
+    assert.equal(wall.getSnapshot().activeSpotlight?.id, 'First');
+  }
+});
+
 test('Wall cancels a removed spotlight, preserves sequence order, and celebrates each milestone once', async (t) => {
   const { ports, emit, advance } = fixture();
   const wall = createWallController(session.id, ports);

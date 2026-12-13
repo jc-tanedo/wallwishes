@@ -11,6 +11,7 @@ export interface EngagementConfig {
   goal_label: string;
   milestones_enabled: boolean;
   wall_layout: WallLayoutMode;
+  wall_style: 'classic' | 'corkboard';
   show_message_ticker: boolean;
 }
 
@@ -23,6 +24,7 @@ export const DEFAULT_ENGAGEMENT_CONFIG: EngagementConfig = {
   goal_label: 'Pledge Goal',
   milestones_enabled: true,
   wall_layout: 'grid',
+  wall_style: 'classic',
   show_message_ticker: false,
 };
 
@@ -54,6 +56,7 @@ export const engagementConfigSchema = z.object({
     .default(DEFAULT_ENGAGEMENT_CONFIG.goal_label),
   milestones_enabled: z.boolean().default(DEFAULT_ENGAGEMENT_CONFIG.milestones_enabled),
   wall_layout: z.enum(['grid', 'collage']).default(DEFAULT_ENGAGEMENT_CONFIG.wall_layout),
+  wall_style: z.enum(['classic', 'corkboard']).default(DEFAULT_ENGAGEMENT_CONFIG.wall_style),
   show_message_ticker: z.boolean().default(DEFAULT_ENGAGEMENT_CONFIG.show_message_ticker),
 });
 
@@ -100,6 +103,7 @@ export function normalizeEngagementConfig(
         ? DEFAULT_ENGAGEMENT_CONFIG.milestones_enabled
         : Boolean(raw.milestones_enabled),
     wall_layout: raw.wall_layout === 'collage' ? 'collage' : 'grid',
+    wall_style: raw.wall_style === 'corkboard' ? 'corkboard' : 'classic',
     show_message_ticker: Boolean(raw.show_message_ticker),
   };
 }
@@ -193,7 +197,7 @@ export interface CollagePlacement {
   zIndex: number;
 }
 
-function hashUnit(seedStr: string, salt: number): number {
+export function hashUnit(seedStr: string, salt: number): number {
   let hash = 2166136261 ^ salt;
   for (let i = 0; i < seedStr.length; i++) {
     hash ^= seedStr.charCodeAt(i);

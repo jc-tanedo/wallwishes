@@ -59,6 +59,15 @@ describe('Engagement config, hashtags, goal milestones, and collage layout', () 
     assert.deepEqual(normalizeEngagementConfig(null), DEFAULT_ENGAGEMENT_CONFIG);
   });
 
+  it('defaults old and new sessions to Classic and retains Corkboard independently of layout', () => {
+    assert.equal(createSessionSchema.parse({}).engagement_config.wall_style, 'classic');
+    assert.equal(normalizeEngagementConfig({ wall_layout: 'collage' }).wall_style, 'classic');
+    const saved = engagementConfigSchema.parse({ wall_style: 'corkboard', wall_layout: 'collage' });
+    assert.equal(normalizeEngagementConfig(saved).wall_style, 'corkboard');
+    assert.equal(saved.wall_layout, 'collage');
+    assert.equal(engagementConfigSchema.safeParse({ wall_style: 'unknown' }).success, false);
+  });
+
   it('normalizes event hashtags consistently', () => {
     assert.equal(formatHashtag('Summit2026'), '#Summit2026');
     assert.equal(formatHashtag('##EarthDay'), '#EarthDay');

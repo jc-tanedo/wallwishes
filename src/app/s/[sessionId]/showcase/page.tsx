@@ -24,6 +24,7 @@ import { AnimatedSignature } from '@/components/AnimatedSignature';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ShowcaseBackgroundLayer } from '@/components/ShowcaseBackgroundLayer';
 import { computeGoalProgress } from '@/lib/engagement';
+import { corkboardBackground, noteBackground, noteTilt } from '@/lib/corkboard';
 import { useWallScreen } from '@/lib/live-session/react';
 import { wallCollagePage } from '@/lib/live-session/wall';
 import { computeWallGridGeometry } from '@/lib/wall-layout';
@@ -182,13 +183,15 @@ export default function ShowcaseWallPage() {
   }
 
   const {
-    floating_signatures: floatingSignatures,
+    floating_signatures: floatingInk,
     show_showcase_header: showShowcaseHeader,
     show_pledge_names: showPledgeNames,
     engagement_config: engagementConfig,
   } = session;
 
   const isCollageLayout = engagementConfig.wall_layout === 'collage';
+  const corkboard = engagementConfig.wall_style === 'corkboard';
+  const floatingSignatures = floatingInk || corkboard;
   const goalProgress = computeGoalProgress(pledges.length, engagementConfig);
   const activeTickerPledge = tickerEnabled
     ? tickerPledges[tickerIndex % tickerPledges.length]
@@ -201,7 +204,7 @@ export default function ShowcaseWallPage() {
       onPointerDown={revealHud}
       className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] select-none"
     >
-      <ShowcaseBackgroundLayer background={session.showcase_background} />
+      {!corkboard && <ShowcaseBackgroundLayer background={session.showcase_background} />}
       {showShowcaseHeader && (
         <header
           className="showcase-header-colors relative shrink-0 border-b-4 border-[var(--md-sys-color-tertiary)] px-6 py-4 shadow-md sm:px-10 sm:py-5"
@@ -259,7 +262,11 @@ export default function ShowcaseWallPage() {
       )}
 
       {/* Main Signature Grid Wall */}
-      <main className="relative flex min-h-0 flex-1 flex-col px-5 py-5 sm:px-10 sm:py-7">
+      <main
+        className="relative flex min-h-0 flex-1 flex-col px-5 py-5 sm:px-10 sm:py-7"
+        style={corkboard ? { background: corkboardBackground } : undefined}
+      >
+        {corkboard && <ShowcaseBackgroundLayer background={session.showcase_background} />}
         {goalProgress.enabled && (
           <div className="relative z-10 mx-auto mb-4 flex w-full max-w-4xl items-center gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]/90 px-4 py-2.5 shadow-xs backdrop-blur-sm">
             <div className="flex shrink-0 items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-primary)] sm:text-sm">
@@ -318,7 +325,9 @@ export default function ShowcaseWallPage() {
               className={
                 isCollageLayout
                   ? 'relative h-full w-full flex-1'
-                  : 'grid h-full w-full flex-1 gap-4 sm:gap-6'
+                  : corkboard
+                    ? 'relative grid h-full w-full flex-1 gap-2 sm:gap-4 [container-type:size]'
+                    : 'grid h-full w-full flex-1 gap-4 sm:gap-6'
               }
             >
               {visibleSlice.map((pledge, idx) => {
@@ -328,9 +337,15 @@ export default function ShowcaseWallPage() {
                 return (
                   <div
                     key={pledge.id}
-                    style={
-                      placement
-                        ? {
+                    style={{
+                      ...(corkboard && {
+                        background: noteBackground(pledge.id),
+                        rotate: placement ? undefined : `${noteTilt(pledge.id)}deg`,
+                        maxWidth: placement ? undefined : `${145 / rows}cqh`,
+                        '--md-sys-color-on-surface': '#111827',
+                        '--md-sys-color-on-surface-variant': '#392817',
+                      }),
+                      ...(placement && {
                             position: 'absolute',
                             left: `${placement.leftPercent}%`,
                             top: `${placement.topPercent}%`,
@@ -338,11 +353,13 @@ export default function ShowcaseWallPage() {
                             height: `${placement.heightPercent}%`,
                             zIndex: isNew ? 15 : placement.zIndex,
                             transform: `translate(-50%, -50%) rotate(${placement.rotationDeg}deg) scale(${isNew ? placement.scale * 1.04 : placement.scale})`,
-                          }
-                        : undefined
-                    }
+                      }),
+                    }}
                     className={[
-                      'flex min-h-0 flex-col justify-between p-3 transition-all duration-500 sm:p-4',
+                      'flex min-h-0 flex-col justify-between transition-all duration-500',
+                      corkboard
+                        ? 'h-full w-full min-w-0 justify-self-center [container-type:size] drop-shadow-[3px_6px_4px_#38150366]'
+                        : 'p-3 sm:p-4',
                       floatingSignatures
                         ? (!placement && isNew ? 'scale-[1.04]' : '')
                         : 'rounded-[22px] border bg-[var(--md-sys-color-surface-container-lowest)]',
@@ -354,7 +371,8 @@ export default function ShowcaseWallPage() {
                     <div
                       data-signature-id={pledge.id}
                       className={[
-                        'flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2',
+                        'flex min-h-0 flex-1 items-center justify-center overflow-hidden',
+                        corkboard ? 'px-[9%] pt-[15cqh] pb-[6cqh]' : 'p-2',
                         !floatingSignatures && 'rounded-2xl bg-white shadow-xs ring-1 ring-black/5',
                       ].filter(Boolean).join(' ')}
                     >
@@ -369,7 +387,7 @@ export default function ShowcaseWallPage() {
                     </div>
 
                     {(displayName || pledge.organization) && (
-                      <div className="mt-2 shrink-0 pt-1 text-center">
+                      <div className={corkboard ? 'shrink-0 px-[10%] pb-[9cqh] text-center [&>div]:text-[length:min(10cqh,1rem)]! [&>div]:leading-tight' : 'mt-2 shrink-0 pt-1 text-center'}>
                         {displayName && (
                           <div className="truncate font-brand text-xs font-bold uppercase tracking-wide text-[var(--md-sys-color-on-surface)] sm:text-sm lg:text-base">
                             {displayName}
@@ -505,9 +523,10 @@ export default function ShowcaseWallPage() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0 }}
               transition={{ type: 'spring', stiffness: 280, damping: 24 }}
+              style={corkboard ? { background: noteBackground(activeSpotlight.id) } : undefined}
               className={[
                 'flex w-full max-w-4xl flex-col items-center gap-6 p-8 text-center sm:p-12',
-                mode === 'light'
+                corkboard ? 'text-[#111827] !pt-24 !pb-16 drop-shadow-2xl' : mode === 'light'
                   ? 'rounded-[40px] bg-white text-black shadow-2xl'
                   : floatingSignatures
                     ? 'text-white'
@@ -538,7 +557,7 @@ export default function ShowcaseWallPage() {
                   key={activeSpotlight.id}
                   strokeData={activeSpotlight.signature_strokes}
                   animate={true}
-                  inkColor={mode === 'light' || !floatingSignatures ? '#000000' : '#FFFFFF'}
+                  inkColor={corkboard || mode === 'light' || !floatingSignatures ? '#000000' : '#FFFFFF'}
                   className="mx-auto h-52 w-full sm:h-72"
                 />
               </motion.div>

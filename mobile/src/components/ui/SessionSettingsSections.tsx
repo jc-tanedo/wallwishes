@@ -125,7 +125,7 @@ export function SessionLayoutTimingSection({
     <View style={styles.section}>
       <M3SwitchRow
         title="Floating signatures"
-        description="Render signatures directly onto the wall canvas without white paper cards."
+        description="In Classic, show signatures without paper cards. Corkboard always uses pinned notes."
         value={floatingSignatures}
         onValueChange={setFloatingSignatures}
       />
@@ -288,6 +288,29 @@ export function SessionSafetySection({
   );
 }
 
+export function WallStyleSelector({ engagementConfig, setEngagementConfig }: {
+  engagementConfig: EngagementConfig;
+  setEngagementConfig: Dispatch<SetStateAction<EngagementConfig>>;
+}) {
+  const { palette } = useAppTheme();
+
+  return (
+    <View style={styles.fieldGroup}>
+      <Text style={[styles.groupLabel, { color: palette.onSurface, fontFamily: FONTS.bodyBold }]}>
+        Showcase Wall Style
+      </Text>
+      <M3SegmentedButtons
+        value={engagementConfig.wall_style ?? 'classic'}
+        onChange={(val) => setEngagementConfig((prev) => ({ ...prev, wall_style: val }))}
+        options={[
+          { value: 'classic', label: 'Classic' },
+          { value: 'corkboard', label: 'Corkboard' },
+        ]}
+      />
+    </View>
+  );
+}
+
 export function SessionEngagementSection({
   engagementConfig,
   setEngagementConfig,
@@ -330,6 +353,7 @@ export function SessionEngagementSection({
               { value: 'collage', label: 'Organic Collage' },
             ]}
           />
+          <WallStyleSelector engagementConfig={engagementConfig} setEngagementConfig={setEngagementConfig} />
         </View>
       )}
 

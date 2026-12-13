@@ -57,6 +57,7 @@ import {
   SessionEngagementSection,
   SessionIntakeSection,
   SessionSafetySection,
+  WallStyleSelector,
 } from '@/components/ui/SessionSettingsSections';
 import { DEFAULT_M3_SEED_COLOR } from '@/lib/m3-theme';
 
@@ -239,9 +240,10 @@ export default function CreateWallScreen() {
     }
   };
 
+  const isCorkboard = engagementConfig.wall_style === 'corkboard';
   const brandingSummary = [
     logoDataUrl ? 'Logo' : null,
-    floatingSignatures ? 'Floating ink' : 'Paper cards',
+    isCorkboard ? 'Corkboard' : floatingSignatures ? 'Floating ink' : 'Paper cards',
     engagementConfig.wall_layout === 'collage' ? 'Collage' : 'Grid',
     defaultTheme === 'dark' ? 'Dark' : 'Light',
   ]
@@ -529,10 +531,14 @@ export default function CreateWallScreen() {
                   />
                 </View>
 
+                <WallStyleSelector engagementConfig={engagementConfig} setEngagementConfig={setEngagementConfig} />
                 <M3SwitchRow
                   title="Floating ink signatures"
-                  description="Render signatures directly onto the wall canvas without white paper cards."
-                  value={floatingSignatures}
+                  description={isCorkboard
+                    ? 'Floating ink is only available in Classic. Corkboard always uses pinned notes.'
+                    : 'Render signatures directly onto the wall canvas without white paper cards.'}
+                  disabled={isCorkboard}
+                  value={!isCorkboard && floatingSignatures}
                   onValueChange={setFloatingSignatures}
                 />
                 <M3SwitchRow

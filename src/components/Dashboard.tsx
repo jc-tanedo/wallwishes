@@ -47,8 +47,10 @@ import {
   SessionEngagementFields,
   SessionIntakeFields,
   SessionSafetyFields,
+  WallStyleSelector,
 } from '@/components/SessionSettingsFields';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { corkboardBackground, noteBackground } from '@/lib/corkboard';
 import { getRecentSessions, removeRecentSession, saveRecentSession, type RecentSessionEntry } from '@/lib/recent-sessions';
 import {
   DEFAULT_ENGAGEMENT_CONFIG,
@@ -91,6 +93,7 @@ export function Dashboard({ role }: { role: DashboardRole }) {
   const [kioskConfig, setKioskConfig] = useState<KioskConfig>(DEFAULT_KIOSK_CONFIG);
   const [engagementConfig, setEngagementConfig] =
     useState<EngagementConfig>(DEFAULT_ENGAGEMENT_CONFIG);
+  const isCorkboard = engagementConfig.wall_style === 'corkboard';
   const [fieldsConfig, setFieldsConfig] = useState<FieldsConfig>(DEFAULT_FIELDS_CONFIG);
   const [activePreset, setActivePreset] = useState<'standard' | 'keynote' | 'goal' | 'board'>(
     'standard'
@@ -469,6 +472,12 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                       </ButtonGroup>
                     </div>
                   </div>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+                      Showcase Wall Style
+                    </span>
+                    <WallStyleSelector engagementConfig={engagementConfig} setEngagementConfig={setEngagementConfig} size="xs" />
+                  </div>
                 </div>
 
                 {/* Live Mini Preview */}
@@ -476,7 +485,10 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                   <span className="text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
                     Wall Preview
                   </span>
-                  <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] p-2 shadow-xs">
+                  <div
+                    className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] p-2 shadow-xs"
+                    style={isCorkboard ? { background: corkboardBackground } : undefined}
+                  >
                     {showShowcaseHeader && (
                       <div className="mb-1.5 flex items-center justify-between rounded-lg bg-[var(--md-sys-color-primary)] px-2 py-1 text-[10px] font-bold text-[var(--md-sys-color-on-primary)]">
                         <span className="truncate">{title.trim() || 'Community Pledge Wall'}</span>
@@ -496,14 +508,13 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                       {[-4, 3, 2, -3].map((deg, idx) => (
                         <div
                           key={idx}
-                          style={
-                            engagementConfig.wall_layout === 'collage'
-                              ? { transform: `rotate(${deg}deg)` }
-                              : undefined
-                          }
+                          style={{
+                            background: isCorkboard ? noteBackground(String(idx)) : undefined,
+                            transform: engagementConfig.wall_layout === 'collage' ? `rotate(${deg}deg)` : undefined,
+                          }}
                           className={[
                             'flex items-center justify-center rounded-lg p-1',
-                            floatingSignatures
+                            isCorkboard || floatingSignatures
                               ? ''
                               : 'border border-[var(--md-sys-color-outline-variant)] bg-white',
                           ].join(' ')}
@@ -512,9 +523,7 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                             <path
                               d="M 6 16 Q 16 4 28 14 T 52 10"
                               stroke={
-                                floatingSignatures
-                                  ? 'var(--md-sys-color-on-surface)'
-                                  : '#111827'
+                                isCorkboard ? '#000' : floatingSignatures ? 'var(--md-sys-color-on-surface)' : '#111827'
                               }
                               strokeWidth="2.4"
                               strokeLinecap="round"
@@ -537,10 +546,10 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                 <DisclosureSection
                   icon={<Palette className="h-4 w-4" />}
                   title="Branding & Wall Display"
-                  description="Custom logo, paper cards vs. floating ink, header banner, and names"
+                  description="Custom logo, Classic floating ink, header banner, and names"
                   summaryBadge={[
                     logoDataUrl ? 'Logo' : null,
-                    floatingSignatures ? 'Floating ink' : 'Paper cards',
+                    isCorkboard ? 'Corkboard' : floatingSignatures ? 'Floating ink' : 'Paper cards',
                     showShowcaseHeader ? 'Header' : null,
                     showPledgeNames ? 'Names' : 'Signatures only',
                   ]
@@ -552,9 +561,10 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                   <LogoUploader value={logoDataUrl} onChange={setLogoDataUrl} />
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <label className="flex items-center justify-between gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] px-3 py-2.5 text-sm font-medium">
-                      <span>Floating ink</span>
+                      <span>Floating ink{isCorkboard && ' (Classic only)'}</span>
                       <Switch
-                        selected={floatingSignatures}
+                        disabled={isCorkboard}
+                        selected={!isCorkboard && floatingSignatures}
                         onChange={(_ev, value) => setFloatingSignatures(value)}
                       />
                     </label>

@@ -73,6 +73,25 @@ function extractSvgHeight(svg: string): number {
 }
 
 describe('Poster SVG and PNG consistency with showcase settings', () => {
+  it('prints only visible pledges on pinned notes in both Corkboard layouts', async () => {
+    const pledges = [makePledge(1), makePledge(2), makePledge(3, { is_hidden: true })];
+    assert.doesNotMatch(generateWallPosterSvg(makeSession(), pledges, 'light'), /corkboard/);
+    for (const wall_layout of ['grid', 'collage'] as const) {
+      const session = makeSession({
+        engagement_config: { ...DEFAULT_ENGAGEMENT_CONFIG, wall_layout, wall_style: 'corkboard' },
+        show_pledge_names: false,
+        floating_signatures: wall_layout === 'grid',
+      });
+      const svg = generateWallPosterSvg(session, pledges, 'dark');
+      assert.match(svg, /id="corkboard"/);
+      assert.equal(svg.match(/class="pinned-note"/g)?.length, 2);
+      assert.match(svg, /Org 2/);
+      assert.doesNotMatch(svg, /SIGNER|Org 3/);
+      assert.ok(generateWallPosterPng(session, pledges, 'dark').length > 1000);
+      assert.ok((await generateWallPosterPdf(session, pledges, 'light')).length > 1000);
+    }
+  });
+
   it('respects show_showcase_header when toggled off vs on', () => {
     const pledges = [makePledge(1), makePledge(2)];
     const withoutHeader = generateWallPosterSvg(
