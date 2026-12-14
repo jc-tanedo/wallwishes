@@ -1,0 +1,218 @@
+import {
+  engagementConfigSchema,
+  getWallStyleOption,
+  type EngagementConfig,
+} from './engagement';
+import {
+  DEFAULT_PLEDGE_STATEMENT,
+  SESSION_PRESETS,
+  kioskConfigSchema,
+  type KioskConfig,
+} from './session-config';
+import type { FieldsConfig, ThemeMode } from './types';
+
+export const WALL_WIZARD_STEPS = ['basics', 'style', 'guests', 'review'] as const;
+export type WallWizardStepId = (typeof WALL_WIZARD_STEPS)[number];
+export type WizardPreviewMode = 'wall' | 'kiosk';
+
+export interface WallWizardStepMeta {
+  index: number;
+  id: WallWizardStepId;
+  shortLabel: string;
+  title: string;
+  description: string;
+  defaultPreview: WizardPreviewMode;
+}
+
+export const WALL_WIZARD_STEP_META: ReadonlyArray<WallWizardStepMeta> = [
+  {
+    index: 0,
+    id: 'basics',
+    shortLabel: 'Event',
+    title: 'Name & Welcome Prompt',
+    description: 'Pick a starting template and give your pledge wall an optional title, prompt, or logo.',
+    defaultPreview: 'wall',
+  },
+  {
+    index: 1,
+    id: 'style',
+    shortLabel: 'Look & Style',
+    title: 'Board Look & Colors',
+    description: 'Choose the visual style, colors, and layout your guests see on the big screen.',
+    defaultPreview: 'wall',
+  },
+  {
+    index: 2,
+    id: 'guests',
+    shortLabel: 'Guests & Safety',
+    title: 'Guest Form & Event Safety',
+    description: 'Pick what guests fill out at the kiosk, plus optional goals, keepsakes, or moderation.',
+    defaultPreview: 'kiosk',
+  },
+  {
+    index: 3,
+    id: 'review',
+    shortLabel: 'Review',
+    title: 'Review & Launch',
+    description: 'Double-check your setup before generating your Kiosk, Showcase, and Admin QR codes.',
+    defaultPreview: 'wall',
+  },
+];
+
+export const WALL_WIZARD_PRESET_CARDS: ReadonlyArray<{
+  id: keyof typeof SESSION_PRESETS;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: 'standard',
+    label: 'Open Event',
+    description: 'Open signing wall with instant live reveal on the big screen.',
+  },
+  {
+    id: 'keynote',
+    label: 'Stage / Keynote',
+    description: 'Approve pledges first, lock the kiosk stand, and show a live note ticker.',
+  },
+  {
+    id: 'goal',
+    label: 'Pledge Goal Drive',
+    description: 'Track pledges toward a live goal bar with milestone celebrations.',
+  },
+  {
+    id: 'board',
+    label: 'Signing Board',
+    description: 'Organic collage layout with signatures only and an idle invite screen.',
+  },
+];
+
+export function getWizardStepIndex(step: WallWizardStepId): number {
+  const idx = WALL_WIZARD_STEPS.indexOf(step);
+  return idx === -1 ? 0 : idx;
+}
+
+export function getNextWizardStep(step: WallWizardStepId): WallWizardStepId | null {
+  const idx = getWizardStepIndex(step);
+  return idx < WALL_WIZARD_STEPS.length - 1 ? WALL_WIZARD_STEPS[idx + 1] : null;
+}
+
+export function getPreviousWizardStep(step: WallWizardStepId): WallWizardStepId | null {
+  const idx = getWizardStepIndex(step);
+  return idx > 0 ? WALL_WIZARD_STEPS[idx - 1] : null;
+}
+
+export interface WallWizardDraft {
+  title: string;
+  subtitle: string;
+  pledge_statement: string;
+  logo_data_url: string | null;
+  seed_color: string;
+  default_theme: ThemeMode;
+  floating_signatures: boolean;
+  show_showcase_header: boolean;
+  show_pledge_names: boolean;
+  require_moderation: boolean;
+  kiosk_config: KioskConfig;
+  engagement_config: EngagementConfig;
+  fields_config: FieldsConfig;
+}
+
+export type WizardValidationResult =
+  | { ok: true }
+  | { ok: false; error: string; targetStep: WallWizardStepId };
+
+export function validateWizardStep(
+  step: WallWizardStepId,
+  draft: WallWizardDraft
+): WizardValidationResult {
+  if (step === 'basics' || step === 'style') {
+    return { ok: true };
+  }
+
+  const parsedKiosk = kioskConfigSchema.safeParse(draft.kiosk_config);
+  if (!parsedKiosk.success) {
+    return {
+      ok: false,
+      error: parsedKiosk.error.issues[0]?.message || 'Check kiosk safety settings',
+      targetStep: 'guests',
+    };
+  }
+
+  const parsedEngagement = engagementConfigSchema.safeParse(draft.engagement_config);
+  if (!parsedEngagement.success) {
+    return {
+      ok: false,
+      error: parsedEngagement.error.issues[0]?.message || 'Check engagement settings',
+      targetStep: 'guests',
+    };
+  }
+
+  const blankField = (['organization', 'email', 'phone', 'message'] as const).find(
+    (key) => draft.fields_config[key].enabled && !draft.fields_config[key].label.trim()
+  );
+  if (blankField) {
+    return {
+      ok: false,
+      error: 'Enabled guest intake field labels cannot be blank',
+      targetStep: 'guests',
+    };
+  }
+
+  return { ok: true };
+}
+
+export interface WizardReviewSection {
+  step: WallWizardStepId;
+  heading: string;
+  items: string[];
+}
+
+export function buildWizardReviewSummary(draft: WallWizardDraft): WizardReviewSection[] {
+  const titleText = draft.title.trim() || 'Community Pledge Wall';
+  const promptText = draft.pledge_statement.trim() || DEFAULT_PLEDGE_STATEMENT;
+  const basicsItems = [
+    `Title: ${titleText}${draft.subtitle.trim() ? ` (${draft.subtitle.trim()})` : ''}`,
+    `Logo: ${draft.logo_data_url ? 'Custom logo uploaded' : 'No custom logo'}`,
+    `Prompt: "${promptText}"`,
+  ];
+
+  const styleOption = getWallStyleOption(draft.engagement_config.wall_style);
+  const isClassic = styleOption.value === 'classic';
+  const styleItems = [
+    `Style: ${styleOption.label} (${styleOption.animationLabel})`,
+    `Layout & Mode: ${draft.engagement_config.wall_layout === 'collage' ? 'Organic Collage' : 'Dynamic Grid'} · ${draft.default_theme === 'dark' ? 'Dark' : 'Light'} mode`,
+    isClassic
+      ? `Cards: ${draft.floating_signatures ? 'Floating ink directly on wall' : 'Paper cards on wall'}`
+      : `Cards: ${styleOption.label} themed frames`,
+    `Display: ${draft.show_showcase_header ? 'Header banner on' : 'Full-bleed wall (no header)'} · ${draft.show_pledge_names ? 'Signer names shown' : 'Signatures only'}`,
+  ];
+
+  const enabledFields = (['organization', 'email', 'phone', 'message'] as const)
+    .filter((key) => draft.fields_config[key].enabled)
+    .map((key) => draft.fields_config[key].label.trim() || key);
+
+  const lockLabel = draft.kiosk_config.lock_enabled
+    ? draft.kiosk_config.unlock_pin.trim()
+      ? 'PIN lock enabled'
+      : 'Long-press hold lock enabled'
+    : 'Open kiosk (no staff lock)';
+
+  const kioskItems = [
+    `Guest Form: Signature & Name${enabledFields.length ? `, ${enabledFields.join(', ')}` : ' only'}`,
+    `Kiosk Access: ${lockLabel}`,
+    `Idle Screen: ${draft.kiosk_config.attract_enabled ? `Invite screen after ${draft.kiosk_config.attract_idle_seconds}s` : 'Off'}`,
+  ];
+
+  const engagementItems = [
+    `Moderation: ${draft.require_moderation ? 'Pre-moderation queue (approve before wall display)' : 'Instant live reveal'}`,
+    `Goal Bar: ${draft.engagement_config.goal_enabled ? `${draft.engagement_config.goal_label} (${draft.engagement_config.goal_target.toLocaleString()} pledges)` : 'Off'}`,
+    `Share & Notes: ${draft.engagement_config.keepsake_enabled ? 'Digital keepsake card on' : 'Keepsake off'} · ${draft.engagement_config.show_message_ticker ? 'Message ticker on' : 'Ticker off'}`,
+  ];
+
+  return [
+    { step: 'basics', heading: 'Event Basics', items: basicsItems },
+    { step: 'style', heading: 'Look & Style', items: styleItems },
+    { step: 'guests', heading: 'Guest Kiosk', items: kioskItems },
+    { step: 'guests', heading: 'Engagement & Moderation', items: engagementItems },
+  ];
+}

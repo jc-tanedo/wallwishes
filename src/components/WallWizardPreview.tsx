@@ -1,0 +1,520 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import { Button, ButtonGroup, generateColorScheme } from 'm3-expressive-react';
+import { Lock, Monitor, RotateCcw, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import { DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
+import { getWallStyleOption } from '@/lib/types';
+import { getWallStyle, getWallStyleAnimation } from '@/lib/wall-styles';
+import type {
+  WallWizardDraft,
+  WallWizardStepId,
+  WizardPreviewMode,
+} from '@/lib/wall-wizard';
+
+const SAMPLE_PLEDGES = [
+  {
+    id: 'preview-1',
+    name: 'Elena R.',
+    org: 'Northstar Lab',
+    path: 'M 6 16 Q 16 4 28 14 T 54 10',
+    tilt: -4.2,
+  },
+  {
+    id: 'preview-2',
+    name: 'Marcus V.',
+    org: 'Civic Guild',
+    path: 'M 8 15 C 16 5 24 20 34 10 T 54 13',
+    tilt: 3.1,
+  },
+  {
+    id: 'preview-3',
+    name: 'Haruka S.',
+    org: 'Heritage Trust',
+    path: 'M 6 13 C 14 20 22 4 32 14 C 40 20 48 6 55 12',
+    tilt: 2.3,
+  },
+  {
+    id: 'preview-4',
+    name: 'Devon M.',
+    org: 'OpenGrid',
+    path: 'M 7 17 Q 20 5 30 15 T 53 9',
+    tilt: -3.2,
+    isNewest: true,
+  },
+];
+
+export function WallWizardPreview({
+  draft,
+  previewMode,
+  onPreviewModeChange,
+  activeStep,
+}: {
+  draft: WallWizardDraft;
+  previewMode: WizardPreviewMode;
+  onPreviewModeChange: (mode: WizardPreviewMode) => void;
+  activeStep: WallWizardStepId;
+}) {
+  const reduceMotion = useReducedMotion();
+  const [replayKey, setReplayKey] = useState(0);
+
+  const scheme = useMemo(
+    () =>
+      generateColorScheme({
+        seedColor: draft.seed_color,
+        mode: draft.default_theme,
+        variant: 'expressive',
+      }),
+    [draft.seed_color, draft.default_theme]
+  );
+
+  const wallStyle = draft.engagement_config.wall_style ?? 'classic';
+  const styleOption = getWallStyleOption(wallStyle);
+  const styleSpec = getWallStyle(wallStyle);
+  const styleAnim = getWallStyleAnimation(wallStyle, Boolean(reduceMotion));
+  const isThemed = Boolean(styleSpec);
+  const isCollage = draft.engagement_config.wall_layout === 'collage';
+  const displayTitle = draft.title.trim() || 'Community Pledge Wall';
+  const displaySubtitle = draft.subtitle.trim();
+  const displayPrompt = draft.pledge_statement.trim() || DEFAULT_PLEDGE_STATEMENT;
+
+  const enabledExtraFields = (['organization', 'email', 'phone', 'message'] as const)
+    .filter((key) => draft.fields_config[key].enabled)
+    .map((key) => ({
+      key,
+      label: draft.fields_config[key].label.trim() || key,
+      required: draft.fields_config[key].required,
+      isPrivate: key === 'email' || key === 'phone',
+    }));
+
+  const headerBg =
+    draft.default_theme === 'dark' ? scheme['primary-container'] : scheme['primary'];
+  const headerBgEnd =
+    draft.default_theme === 'dark' ? scheme['secondary-container'] : scheme['secondary'];
+  const headerText =
+    draft.default_theme === 'dark' ? scheme['on-primary-container'] : scheme['on-primary'];
+
+  return (
+    <div className="flex flex-col gap-3 rounded-[24px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
+            Live Preview
+          </span>
+          {previewMode === 'wall' && (
+            <Button
+              type="button"
+              variant="text"
+              size="xs"
+              onClick={() => setReplayKey((k) => k + 1)}
+              startIcon={<RotateCcw className="h-3 w-3" />}
+            >
+              Replay
+            </Button>
+          )}
+        </div>
+
+        <ButtonGroup
+          variant="connected"
+          size="xs"
+          selectionMode="single"
+          selectionRequired
+          aria-label="Preview screen"
+          value={previewMode}
+          onChange={(_ev, val) => {
+            if (val === 'wall' || val === 'kiosk') {
+              onPreviewModeChange(val);
+            }
+          }}
+        >
+          <Button type="button" value="wall" variant="outlined" size="xs">
+            <span className="inline-flex items-center gap-1">
+              <Monitor className="h-3.5 w-3.5" />
+              <span>Wall</span>
+            </span>
+          </Button>
+          <Button type="button" value="kiosk" variant="outlined" size="xs">
+            <span className="inline-flex items-center gap-1">
+              <Smartphone className="h-3.5 w-3.5" />
+              <span>Kiosk</span>
+            </span>
+          </Button>
+        </ButtonGroup>
+      </div>
+
+      {previewMode === 'wall' ? (
+        <div
+          style={{
+            background: styleSpec ? styleSpec.boardBackground : scheme['surface'],
+            color: styleSpec ? styleSpec.boardTextColor : scheme['on-surface'],
+            borderColor: scheme['outline-variant'],
+          }}
+          className="relative flex aspect-[16/11] w-full flex-col overflow-hidden rounded-2xl border shadow-sm"
+        >
+          {draft.show_showcase_header && (
+            <div
+              style={{
+                background: `linear-gradient(95deg, ${headerBg}, ${headerBgEnd})`,
+                color: headerText,
+                borderBottom: `2px solid ${scheme['tertiary']}`,
+              }}
+              className="flex shrink-0 items-center justify-between gap-2 px-3 py-2"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                {draft.logo_data_url && (
+                  <div className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white/95 p-0.5">
+                    <img
+                      src={draft.logo_data_url}
+                      alt=""
+                      className="h-full w-full object-contain"
+                    />
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="truncate font-brand text-[11px] font-bold leading-tight">
+                    {displayTitle}
+                  </div>
+                  {displaySubtitle && (
+                    <div className="truncate text-[9px] opacity-85">{displaySubtitle}</div>
+                  )}
+                </div>
+              </div>
+              <span
+                style={{
+                  backgroundColor: 'rgba(0, 0, 0, 0.18)',
+                }}
+                className="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold"
+              >
+                4 Pledges
+              </span>
+            </div>
+          )}
+
+          <div className="flex min-h-0 flex-1 flex-col justify-between p-2.5">
+            {draft.engagement_config.goal_enabled && (
+              <div
+                style={{
+                  backgroundColor: scheme['surface-container-low'],
+                  borderColor: scheme['outline-variant'],
+                  color: scheme['on-surface'],
+                }}
+                className="mx-auto mb-2 flex w-full max-w-[92%] items-center gap-2 rounded-xl border px-2.5 py-1 shadow-2xs"
+              >
+                <span
+                  style={{ color: scheme['primary'] }}
+                  className="truncate text-[9px] font-bold uppercase tracking-wider"
+                >
+                  {draft.engagement_config.goal_label}
+                </span>
+                <div
+                  style={{ backgroundColor: scheme['surface-container-highest'] }}
+                  className="h-1.5 flex-1 overflow-hidden rounded-full"
+                >
+                  <div
+                    style={{ backgroundColor: scheme['primary'] }}
+                    className="h-full w-3/5 rounded-full"
+                  />
+                </div>
+                <span className="shrink-0 text-[9px] font-bold">
+                  4 / {draft.engagement_config.goal_target}
+                </span>
+              </div>
+            )}
+
+            <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
+              {SAMPLE_PLEDGES.map((sample) => {
+                const baseTilt = isCollage
+                  ? sample.tilt
+                  : styleSpec
+                    ? styleSpec.tilt(sample.id)
+                    : 0;
+                const { transition: highlightTransition, ...highlightTarget } =
+                  styleAnim.cardHighlight(baseTilt);
+                const animateNewest = Boolean(sample.isNewest && !reduceMotion);
+                const needsTopInset =
+                  wallStyle === 'pegboard' ||
+                  wallStyle === 'plaques' ||
+                  wallStyle === 'corkboard';
+
+                return (
+                  <motion.div
+                    key={`${sample.id}-${wallStyle}-${replayKey}`}
+                    initial={
+                      animateNewest
+                        ? { opacity: 0.75, scale: 0.9, y: -4, rotate: baseTilt - 2 }
+                        : false
+                    }
+                    animate={
+                      animateNewest
+                        ? highlightTarget
+                        : { opacity: 1, x: 0, y: 0, scale: 1, rotate: baseTilt }
+                    }
+                    transition={animateNewest ? highlightTransition : { duration: 0.25 }}
+                    style={{
+                      background: styleSpec
+                        ? styleSpec.cardBackground(sample.id)
+                        : !draft.floating_signatures
+                          ? scheme['surface-container-lowest']
+                          : undefined,
+                      borderColor:
+                        !isThemed && !draft.floating_signatures
+                          ? sample.isNewest
+                            ? scheme['primary']
+                            : scheme['outline-variant']
+                          : undefined,
+                      transformOrigin: styleAnim.transformOrigin,
+                      filter: styleSpec
+                        ? sample.isNewest
+                          ? styleSpec.highlightFilter
+                          : styleSpec.cardFilter
+                        : undefined,
+                    }}
+                    className={[
+                      'relative flex min-h-0 flex-col justify-between overflow-hidden',
+                      !isThemed && !draft.floating_signatures && 'rounded-xl border shadow-2xs',
+                      isThemed
+                        ? needsTopInset
+                          ? 'px-2 pt-3.5 pb-1.5'
+                          : wallStyle === 'guestbook'
+                            ? 'py-2 pl-2 pr-3'
+                            : 'p-2'
+                        : 'p-2',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {sample.isNewest && !reduceMotion && styleAnim.overlayEffect !== 'none' && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+                      >
+                        <div
+                          className={
+                            styleAnim.overlayEffect === 'gold-sheen'
+                              ? 'wall-fx-sheen'
+                              : styleAnim.overlayEffect === 'blueprint-scan'
+                                ? 'wall-fx-scan'
+                                : 'wall-fx-parchment'
+                          }
+                        />
+                      </div>
+                    )}
+
+                    <div
+                      className={[
+                        'flex min-h-0 flex-1 items-center justify-center',
+                        !isThemed && !draft.floating_signatures && 'rounded-lg bg-white p-1',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      <svg viewBox="0 0 60 24" className="h-5 w-full" fill="none" aria-hidden="true">
+                        <path
+                          d={sample.path}
+                          stroke={
+                            styleSpec
+                              ? styleSpec.inkColor
+                              : draft.floating_signatures
+                                ? scheme['on-surface']
+                                : '#111827'
+                          }
+                          strokeWidth="2.3"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </div>
+
+                    {(draft.show_pledge_names || draft.fields_config.organization.enabled) && (
+                      <div className="mt-0.5 text-center leading-tight">
+                        {draft.show_pledge_names && (
+                          <div
+                            style={{
+                              color: styleSpec ? styleSpec.nameColor : scheme['on-surface'],
+                            }}
+                            className="truncate font-brand text-[9px] font-bold uppercase tracking-wide"
+                          >
+                            {sample.name}
+                          </div>
+                        )}
+                        {draft.fields_config.organization.enabled && (
+                          <div
+                            style={{
+                              color: styleSpec
+                                ? styleSpec.subTextColor
+                                : scheme['on-surface-variant'],
+                            }}
+                            className="truncate text-[8px]"
+                          >
+                            {sample.org}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </motion.div>
+                );
+              })}
+            </div>
+
+            {draft.engagement_config.show_message_ticker && (
+              <div
+                style={{
+                  backgroundColor: scheme['surface-container-low'],
+                  borderColor: scheme['outline-variant'],
+                  color: scheme['on-surface'],
+                }}
+                className="mx-auto mt-2 w-full max-w-[92%] truncate rounded-xl border px-2.5 py-1 text-center text-[9px] font-medium shadow-2xs"
+              >
+                “Proud to sign and support!” — Elena R.
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div
+          style={{
+            backgroundColor: scheme['surface'],
+            color: scheme['on-surface'],
+            borderColor: scheme['outline-variant'],
+          }}
+          className="flex aspect-[16/11] w-full flex-col justify-between overflow-hidden rounded-2xl border p-3 shadow-sm"
+        >
+          <div className="flex items-start gap-2.5">
+            {draft.logo_data_url && (
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1 shadow-2xs">
+                <img src={draft.logo_data_url} alt="" className="h-full w-full object-contain" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-brand text-xs font-extrabold">{displayTitle}</div>
+              <p
+                style={{ color: scheme['on-surface-variant'] }}
+                className="line-clamp-2 text-[10px] leading-snug"
+              >
+                {displayPrompt}
+              </p>
+            </div>
+          </div>
+
+          <div className="my-2 flex flex-wrap gap-1.5">
+            <span
+              style={{
+                backgroundColor: scheme['surface-container-low'],
+                borderColor: scheme['outline-variant'],
+              }}
+              className="rounded-lg border px-2 py-1 text-[10px] font-medium"
+            >
+              Full Name *
+            </span>
+            {enabledExtraFields.map((field) => (
+              <span
+                key={field.key}
+                style={{
+                  backgroundColor: scheme['surface-container-low'],
+                  borderColor: scheme['outline-variant'],
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px]"
+              >
+                <span>
+                  {field.label}
+                  {field.required ? ' *' : ''}
+                </span>
+                {field.isPrivate && (
+                  <span
+                    style={{
+                      backgroundColor: scheme['secondary-container'],
+                      color: scheme['on-secondary-container'],
+                    }}
+                    className="rounded px-1 text-[8px] font-semibold"
+                  >
+                    Private
+                  </span>
+                )}
+              </span>
+            ))}
+          </div>
+
+          <div className="flex flex-1 flex-col justify-center rounded-xl border border-black/10 bg-white px-4 py-2 shadow-inner">
+            <svg viewBox="0 0 180 42" className="mx-auto h-9 w-full max-w-[180px]" fill="none" aria-hidden="true">
+              <path
+                d="M 14 29 Q 36 8 64 25 T 118 19 T 166 22"
+                stroke="#111827"
+                strokeWidth="3"
+                strokeLinecap="round"
+              />
+            </svg>
+            <div className="text-center text-[9px] text-slate-400">Sign here with finger or stylus</div>
+          </div>
+
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1 text-[9px]">
+              {draft.require_moderation && (
+                <span
+                  style={{
+                    backgroundColor: scheme['secondary-container'],
+                    color: scheme['on-secondary-container'],
+                  }}
+                  className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-semibold"
+                >
+                  <ShieldCheck className="h-2.5 w-2.5" />
+                  Approve first
+                </span>
+              )}
+              {draft.kiosk_config.lock_enabled && (
+                <span
+                  style={{
+                    backgroundColor: scheme['secondary-container'],
+                    color: scheme['on-secondary-container'],
+                  }}
+                  className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-semibold"
+                >
+                  <Lock className="h-2.5 w-2.5" />
+                  Kiosk lock
+                </span>
+              )}
+              {draft.engagement_config.keepsake_enabled && (
+                <span
+                  style={{
+                    backgroundColor: scheme['surface-container-high'],
+                    color: scheme['on-surface-variant'],
+                  }}
+                  className="rounded-full px-2 py-0.5 font-medium"
+                >
+                  Keepsake
+                </span>
+              )}
+            </div>
+
+            <span
+              style={{
+                backgroundColor: scheme['primary'],
+                color: scheme['on-primary'],
+              }}
+              className="shrink-0 rounded-full px-3 py-1 font-brand text-[10px] font-bold"
+            >
+              Sign &amp; Join
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-surface-container)] px-2.5 py-0.5 font-semibold text-[var(--md-sys-color-on-surface)]">
+          <Sparkles className="h-3 w-3 text-[var(--md-sys-color-primary)]" />
+          {styleOption.label} · {styleOption.animationLabel}
+        </span>
+        <span className="rounded-full bg-[var(--md-sys-color-surface-container)] px-2.5 py-0.5">
+          {isCollage ? 'Collage' : 'Grid'}
+        </span>
+        <span className="rounded-full bg-[var(--md-sys-color-surface-container)] px-2.5 py-0.5">
+          {draft.default_theme === 'dark' ? 'Dark' : 'Light'}
+        </span>
+        {activeStep === 'guests' && previewMode === 'kiosk' && (
+          <span className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-0.5 font-medium text-[var(--md-sys-color-on-secondary-container)]">
+            Showing Guest View
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -280,7 +280,7 @@ The import preserves existing session links, admin tokens, signatures, and pledg
 ### 1. Create & Save a Session
 
 Open the **Session Launcher** (`/`):
-- **One-Click Launch**: Every field has sensible defaults (`Community Pledge Wall`, Royal Indigo `#4A3B8C`, Light Mode, `Organization / Role` enabled). Click **Create Pledge Wall** immediately or customize your Event Title, Host/Subtitle, Pledge Statement, PNG/JPEG/WebP Logo, Seed Color, Default Theme, and Optional Intake Fields.
+- **Guided Setup Wizard + Live Preview**: Step through **Event** (starting template, title, prompt, logo), **Look & Style** (style gallery, accent color, light/dark, grid/collage), **Guests & Safety**, and **Review** while watching the live **Wall / Kiosk Preview** update at every step — or click **Quick Launch** to create immediately with ready-to-go defaults (`Community Pledge Wall`, Royal Indigo `#4A3B8C`, Light Mode, `Organization / Role` enabled).
 - **Save Your Session**: Immediately upon creation, the **Session Ready** modal gives you:
   - A short 8-character **Session ID** (e.g. `wzftx4tk`).
   - **Public Kiosk QR**, **Public Big Screen Showcase QR**, and a **Private Admin Console QR** (contains your secret Admin key).
