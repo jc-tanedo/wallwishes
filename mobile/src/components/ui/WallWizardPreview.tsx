@@ -1,10 +1,14 @@
 import React, { useMemo } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg';
-import { Lock, ShieldCheck, Sparkles } from 'lucide-react-native';
-import { DEFAULT_PLEDGE_STATEMENT } from '@wallwishes/session-config';
-import { getWallStyleOption } from '@wallwishes/types';
-import type { WallWizardDraft, WizardPreviewMode } from '@wallwishes/wall-wizard';
+import { Clock, Lock, PenLine, ShieldCheck, Sparkles } from 'lucide-react-native';
+import { DEFAULT_KIOSK_CONFIG, DEFAULT_PLEDGE_STATEMENT } from '@wallwishes/session-config';
+import { FIELDS_CONFIG_KEYS, getWallStyleOption } from '@wallwishes/types';
+import {
+  resolveEffectivePreviewMode,
+  type WallWizardDraft,
+  type WizardPreviewMode,
+} from '@wallwishes/wall-wizard';
 import { FONTS, useAppTheme } from '@/context/ThemeContext';
 import { buildM3Palette } from '@/lib/m3-theme';
 import { M3Card } from './M3Card';
@@ -31,6 +35,14 @@ export function WallWizardPreview({
   const isCollage = draft.engagement_config.wall_layout === 'collage';
   const displayTitle = draft.title.trim() || 'Community Pledge Wall';
   const displayPrompt = draft.pledge_statement.trim() || DEFAULT_PLEDGE_STATEMENT;
+  const effectivePreviewMode = resolveEffectivePreviewMode(
+    previewMode,
+    draft.kiosk_config.attract_enabled
+  );
+  const showNameOnWall = draft.show_pledge_names && draft.fields_config.name.enabled;
+  const attractHeadline =
+    draft.kiosk_config.attract_headline.trim() || DEFAULT_KIOSK_CONFIG.attract_headline;
+  const attractSubtext = draft.kiosk_config.attract_subtext.trim();
 
   const boardColor = isClassic ? screenPalette.surface : styleOption.preview.board;
   const boardBorder = isClassic ? screenPalette.outlineVariant : styleOption.preview.boardBorder;
@@ -43,7 +55,7 @@ export function WallWizardPreview({
     : styleOption.preview.ink;
   const nameColor = isClassic ? screenPalette.onSurface : styleOption.preview.ink;
 
-  const enabledFields = (['organization', 'email', 'phone', 'message'] as const)
+  const enabledFields = FIELDS_CONFIG_KEYS
     .filter((key) => draft.fields_config[key].enabled)
     .map((key) => ({
       key,
@@ -62,19 +74,27 @@ export function WallWizardPreview({
         >
           LIVE PREVIEW
         </Text>
-        <View style={styles.toggleWrap}>
+        <View style={[styles.toggleWrap, draft.kiosk_config.attract_enabled && styles.toggleWrapWide]}>
           <M3SegmentedButtons
-            value={previewMode}
+            value={effectivePreviewMode}
             onChange={onPreviewModeChange}
-            options={[
-              { value: 'wall', label: 'Wall' },
-              { value: 'kiosk', label: 'Kiosk' },
-            ]}
+            options={
+              draft.kiosk_config.attract_enabled
+                ? [
+                    { value: 'wall', label: 'Wall' },
+                    { value: 'kiosk', label: 'Kiosk' },
+                    { value: 'attract', label: 'Attract' },
+                  ]
+                : [
+                    { value: 'wall', label: 'Wall' },
+                    { value: 'kiosk', label: 'Kiosk' },
+                  ]
+            }
           />
         </View>
       </View>
 
-      {previewMode === 'wall' ? (
+      {effectivePreviewMode === 'wall' ? (
         <View
           style={[
             styles.stageBox,
@@ -253,7 +273,7 @@ export function WallWizardPreview({
                       strokeWidth={2.5}
                       strokeLinecap="round"
                     />
-                    {draft.show_pledge_names && (
+                    {showNameOnWall && (
                       <Line
                         x1={x + 18}
                         y1={y + 47}
@@ -305,6 +325,93 @@ export function WallWizardPreview({
             </View>
           )}
         </View>
+      ) : effectivePreviewMode === 'attract' ? (
+        <Pressable
+          onPress={() => onPreviewModeChange('kiosk')}
+          accessibilityRole="button"
+          accessibilityLabel="Preview idle attract screen. Tap to switch to guest kiosk view."
+          style={[
+            styles.stageBox,
+            styles.attractBox,
+            {
+              backgroundColor: screenPalette.surface,
+              borderColor: screenPalette.outlineVariant,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.attractDelayPill,
+              { backgroundColor: screenPalette.surfaceContainerHigh },
+            ]}
+          >
+            <Clock size={10} color={screenPalette.onSurfaceVariant} />
+            <Text
+              style={[
+                styles.attractDelayText,
+                { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyMedium },
+              ]}
+            >
+              After {draft.kiosk_config.attract_idle_seconds}s idle
+            </Text>
+          </View>
+
+          {draft.logo_data_url ? (
+            <View style={styles.attractLogoWrap}>
+              <Image source={{ uri: draft.logo_data_url }} style={styles.attractLogo} />
+            </View>
+          ) : null}
+
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.attractEyebrow,
+              { color: screenPalette.primary, fontFamily: FONTS.bodyBold },
+            ]}
+          >
+            {displayTitle}
+          </Text>
+          <Text
+            numberOfLines={2}
+            style={[
+              styles.attractHeadline,
+              { color: screenPalette.onSurface, fontFamily: FONTS.brandBold },
+            ]}
+          >
+            {attractHeadline}
+          </Text>
+          {attractSubtext ? (
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.attractSubtext,
+                { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
+              ]}
+            >
+              {attractSubtext}
+            </Text>
+          ) : null}
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.attractPrompt,
+              { color: screenPalette.onSurface, fontFamily: FONTS.bodyRegular },
+            ]}
+          >
+            “{displayPrompt}”
+          </Text>
+          <View style={[styles.attractCta, { backgroundColor: screenPalette.primary }]}>
+            <PenLine size={11} color={screenPalette.onPrimary} />
+            <Text
+              style={[
+                styles.attractCtaText,
+                { color: screenPalette.onPrimary, fontFamily: FONTS.brandBold },
+              ]}
+            >
+              Tap anywhere to sign
+            </Text>
+          </View>
+        </Pressable>
       ) : (
         <View
           style={[
@@ -342,38 +449,35 @@ export function WallWizardPreview({
             </View>
           </View>
 
-          <View style={styles.kioskFieldsRow}>
-            <View
-              style={[
-                styles.kioskFieldChip,
-                {
-                  backgroundColor: screenPalette.surfaceContainerLow,
-                  borderColor: screenPalette.outlineVariant,
-                },
-              ]}
-            >
-              <Text style={[styles.kioskFieldText, { color: screenPalette.onSurface, fontFamily: FONTS.bodyMedium }]}>
-                Full Name *
-              </Text>
+          {enabledFields.length > 0 && (
+            <View style={styles.kioskFieldsRow}>
+              {enabledFields.map((field) => (
+                <View
+                  key={field.key}
+                  style={[
+                    styles.kioskFieldChip,
+                    {
+                      backgroundColor: screenPalette.surfaceContainerLow,
+                      borderColor: screenPalette.outlineVariant,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.kioskFieldText,
+                      {
+                        color: screenPalette.onSurface,
+                        fontFamily: field.key === 'name' ? FONTS.bodyMedium : FONTS.bodyRegular,
+                      },
+                    ]}
+                  >
+                    {field.label}
+                    {field.required ? ' *' : ''}
+                  </Text>
+                </View>
+              ))}
             </View>
-            {enabledFields.map((field) => (
-              <View
-                key={field.key}
-                style={[
-                  styles.kioskFieldChip,
-                  {
-                    backgroundColor: screenPalette.surfaceContainerLow,
-                    borderColor: screenPalette.outlineVariant,
-                  },
-                ]}
-              >
-                <Text style={[styles.kioskFieldText, { color: screenPalette.onSurface, fontFamily: FONTS.bodyRegular }]}>
-                  {field.label}
-                  {field.required ? ' *' : ''}
-                </Text>
-              </View>
-            ))}
-          </View>
+          )}
 
           <View style={styles.sigPad}>
             <Svg viewBox="0 0 180 42" width={150} height={34}>
@@ -405,6 +509,17 @@ export function WallWizardPreview({
                   </Text>
                 </View>
               )}
+              {draft.kiosk_config.attract_enabled && (
+                <Pressable
+                  onPress={() => onPreviewModeChange('attract')}
+                  style={[styles.statusBadge, { backgroundColor: screenPalette.secondaryContainer }]}
+                >
+                  <Clock size={10} color={screenPalette.onSecondaryContainer} />
+                  <Text style={[styles.statusText, { color: screenPalette.onSecondaryContainer, fontFamily: FONTS.bodyBold }]}>
+                    Attract {draft.kiosk_config.attract_idle_seconds}s
+                  </Text>
+                </Pressable>
+              )}
             </View>
             <View style={[styles.submitPill, { backgroundColor: screenPalette.primary }]}>
               <Text style={[styles.submitPillText, { color: screenPalette.onPrimary, fontFamily: FONTS.brandBold }]}>
@@ -427,6 +542,13 @@ export function WallWizardPreview({
             {isCollage ? 'Collage' : 'Grid'} · {draft.default_theme === 'dark' ? 'Dark' : 'Light'}
           </Text>
         </View>
+        {effectivePreviewMode === 'attract' && (
+          <View style={[styles.captionPill, { backgroundColor: palette.secondaryContainer }]}>
+            <Text style={[styles.captionText, { color: palette.onSecondaryContainer, fontFamily: FONTS.bodyBold }]}>
+              Idle Attract ({draft.kiosk_config.attract_idle_seconds}s)
+            </Text>
+          </View>
+        )}
       </View>
     </M3Card>
   );
@@ -439,6 +561,7 @@ const styles = StyleSheet.create({
   },
   topRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
@@ -449,6 +572,9 @@ const styles = StyleSheet.create({
   },
   toggleWrap: {
     width: 148,
+  },
+  toggleWrapWide: {
+    width: 226,
   },
   stageBox: {
     borderRadius: 16,
@@ -525,6 +651,68 @@ const styles = StyleSheet.create({
   tickerText: {
     fontSize: 10,
     textAlign: 'center',
+  },
+  attractBox: {
+    padding: 14,
+    gap: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attractDelayPill: {
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  attractDelayText: {
+    fontSize: 9,
+  },
+  attractLogoWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    padding: 3,
+  },
+  attractLogo: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'contain',
+  },
+  attractEyebrow: {
+    fontSize: 9,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  attractHeadline: {
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  attractSubtext: {
+    fontSize: 10,
+    textAlign: 'center',
+    lineHeight: 13,
+  },
+  attractPrompt: {
+    fontSize: 10,
+    fontStyle: 'italic',
+    textAlign: 'center',
+    opacity: 0.85,
+  },
+  attractCta: {
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  attractCtaText: {
+    fontSize: 10,
   },
   kioskBox: {
     padding: 12,

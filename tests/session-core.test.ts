@@ -121,3 +121,57 @@ test('each Organizer Key rotation preserves settings and invalidates the previou
   assert.equal((await core.admin(second.session.id, { token: second.adminToken }).authorize()).status, 'allowed');
   assert.equal(Object.hasOwn(second.session, 'admin_token_hash'), false);
 });
+
+test('fields_config.name toggles visibility, defaults cleanly, enforces required validation, and survives unrelated partial updates', async (t) => {
+  const core = await createTestSessionCore();
+  t.after(() => core.close());
+  const { session, adminToken } = await core.createSession({ title: 'Name Toggle Test' });
+  const organizer = core.admin(session.id, { token: adminToken });
+
+  assert.deepEqual(session.fields_config.name, {
+    enabled: true,
+    required: false,
+    label: 'Full Name',
+  });
+
+  const disabled = await organizer.updateSession({
+    fields_config: { name: { enabled: false } },
+  });
+  assert.equal(disabled?.fields_config.name.enabled, false);
+
+  const strippedPledge = await core.public.submitPledge(session.id, {
+    name: 'Should Be Stripped',
+    paths: ['M 0 0 L 20 20'],
+  });
+  assert.equal(strippedPledge.status, 'created');
+  if (strippedPledge.status === 'created') {
+    assert.equal(strippedPledge.pledge.name, '');
+  }
+
+  const partialEmail = await organizer.updateSession({
+    fields_config: { email: { enabled: true } },
+  });
+  assert.equal(partialEmail?.fields_config.name.enabled, false);
+  assert.equal(partialEmail?.fields_config.email.enabled, true);
+
+  await organizer.updateSession({
+    fields_config: { name: { enabled: true, required: true, label: 'Guest Name' } },
+  });
+  assert.deepEqual(
+    await core.public.submitPledge(session.id, { name: '', paths: ['M 0 0 L 20 20'] }),
+    { status: 'invalid', error: 'Guest Name is required', issues: undefined }
+  );
+  assert.deepEqual(
+    await core.public.submitPledge(session.id, { name: '   ', paths: ['M 0 0 L 20 20'] }),
+    { status: 'invalid', error: 'Guest Name is required', issues: undefined }
+  );
+
+  const accepted = await core.public.submitPledge(session.id, {
+    name: 'Ada',
+    paths: ['M 0 0 L 20 20'],
+  });
+  assert.equal(accepted.status, 'created');
+  if (accepted.status === 'created') {
+    assert.equal(accepted.pledge.name, 'Ada');
+  }
+});

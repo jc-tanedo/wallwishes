@@ -17,6 +17,7 @@ import {
   DEFAULT_KIOSK_CONFIG,
   engagementConfigSchema,
   kioskConfigSchema,
+  normalizeFieldsConfig,
   type EngagementConfig,
   type FieldsConfig,
   type KioskConfig,
@@ -73,7 +74,7 @@ export function AdminSettingsTab({ session, savingSettings, saveSessionSettings,
     setDraftRequireModeration(s.require_moderation);
     setDraftKioskConfig(s.kiosk_config ?? DEFAULT_KIOSK_CONFIG);
     setDraftEngagementConfig(s.engagement_config ?? DEFAULT_ENGAGEMENT_CONFIG);
-    setDraftFields(s.fields_config);
+    setDraftFields(normalizeFieldsConfig(s.fields_config));
 
   }, []);
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, type Dispatch, type SetStateAction } from 'react';
 import {
   Button,
   ButtonGroup,
@@ -115,6 +115,20 @@ export function WallCreationWizard({
     setFieldsConfig((prev) => ({ ...prev, [key]: { ...prev[key], ...update } }));
   };
 
+  const handleKioskConfigChange: Dispatch<SetStateAction<KioskConfig>> = (action) => {
+    const next = typeof action === 'function' ? action(kioskConfig) : action;
+    setKioskConfig(next);
+    if (!kioskConfig.attract_enabled && next.attract_enabled) {
+      setPreviewMode('attract');
+    } else if (
+      kioskConfig.attract_enabled &&
+      !next.attract_enabled &&
+      previewMode === 'attract'
+    ) {
+      setPreviewMode('kiosk');
+    }
+  };
+
   const applyPreset = (name: keyof typeof SESSION_PRESETS) => {
     const preset = SESSION_PRESETS[name];
     setActivePreset(name);
@@ -124,6 +138,9 @@ export function WallCreationWizard({
     setRequireModeration(preset.require_moderation);
     setKioskConfig(preset.kiosk_config);
     setEngagementConfig(preset.engagement_config);
+    if (!preset.kiosk_config.attract_enabled && previewMode === 'attract') {
+      setPreviewMode('wall');
+    }
   };
 
   const goToStep = (targetStep: WallWizardStepId) => {
@@ -504,7 +521,7 @@ export function WallCreationWizard({
                       <div>
                         <div className="text-sm font-semibold">What Guests Fill Out</div>
                         <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                          Signature and name are included by default. Tap any optional field to add it to the kiosk.
+                          Signature is always included. Tap any field to show or hide it on the kiosk.
                         </p>
                       </div>
                       <SessionIntakeFields
@@ -533,7 +550,7 @@ export function WallCreationWizard({
                     >
                       <SessionSafetyFields
                         kioskConfig={kioskConfig}
-                        setKioskConfig={setKioskConfig}
+                        setKioskConfig={handleKioskConfigChange}
                         requireModeration={requireModeration}
                         setRequireModeration={setRequireModeration}
                       />

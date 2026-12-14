@@ -5,7 +5,8 @@ import { createPostgresPool, initializeSchema } from './postgres.mjs';
 import { DEFAULT_PLEDGE_STATEMENT, normalizeKioskConfig, SESSION_NUMBER_SETTINGS, SESSION_SEED_COLOR, type KioskConfig } from './session-config';
 import { buildSanitizedSignatureSvg } from './signature';
 import {
-  DEFAULT_FIELDS_CONFIG,
+  FIELDS_CONFIG_KEYS,
+  normalizeFieldsConfig,
   resolveNewPledgeModeration,
   type FieldsConfig,
   type ModerationStatus,
@@ -115,15 +116,9 @@ function normalizeModerationStatus(raw?: string | null): ModerationStatus {
 
 function safeParseFieldsConfig(json: string): FieldsConfig {
   try {
-    const parsed = JSON.parse(json) as Partial<FieldsConfig>;
-    return {
-      organization: { ...DEFAULT_FIELDS_CONFIG.organization, ...parsed.organization },
-      email: { ...DEFAULT_FIELDS_CONFIG.email, ...parsed.email },
-      phone: { ...DEFAULT_FIELDS_CONFIG.phone, ...parsed.phone },
-      message: { ...DEFAULT_FIELDS_CONFIG.message, ...parsed.message },
-    };
+    return normalizeFieldsConfig(JSON.parse(json) as Partial<FieldsConfig>);
   } catch {
-    return DEFAULT_FIELDS_CONFIG;
+    return normalizeFieldsConfig(null);
   }
 }
 
@@ -246,7 +241,7 @@ async function insertSession(db: Database, input: CreateSessionInput) {
       normalizeKioskConfig(input.kiosk_config),
       normalizeEngagementConfig(input.engagement_config),
       input.showcase_background ?? null,
-      JSON.stringify(input.fields_config ?? DEFAULT_FIELDS_CONFIG),
+      JSON.stringify(normalizeFieldsConfig(input.fields_config)),
       now,
       now,
     ]
@@ -494,7 +489,7 @@ export function createSessionStore(getPool: () => Promise<Database>, transaction
         return `${column} = COALESCE(${column}, '{}'::jsonb) || ${parameter}::jsonb`;
       }
       if (column === 'fields_config_json') {
-        const merged = ['organization', 'email', 'phone', 'message'].map((field) =>
+        const merged = FIELDS_CONFIG_KEYS.map((field) =>
           `'${field}', COALESCE(fields_config_json::jsonb->'${field}', '{}') || COALESCE(${parameter}::jsonb->'${field}', '{}')`
         );
         return `fields_config_json = jsonb_build_object(${merged.join(', ')})::text`;
@@ -549,12 +544,15 @@ export function createSessionStore(getPool: () => Promise<Database>, transaction
       if (row.archived_at) return { status: 'archived' as const };
       const fields = safeParseFieldsConfig(row.fields_config_json);
       const submission = { ...input };
-      for (const field of ['organization', 'email', 'phone', 'message'] as const) {
+      for (const field of FIELDS_CONFIG_KEYS) {
         const setting = fields[field];
         if (setting.enabled && setting.required && !input[field]?.trim()) {
           return { status: 'invalid' as const, error: `${setting.label} is required`, issues: undefined };
         }
-        if (!setting.enabled) submission[field] = null;
+        if (!setting.enabled) {
+          if (field === 'name') submission.name = '';
+          else submission[field] = null;
+        }
       }
       const pledge = await insertPledge(db, sessionId, submission, resolveNewPledgeModeration(Boolean(row.require_moderation)));
       if (!pledge) return { status: 'archived' as const };

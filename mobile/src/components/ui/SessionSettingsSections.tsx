@@ -2,7 +2,7 @@ import React, { useState, type Dispatch, type SetStateAction } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, Sparkles } from 'lucide-react-native';
 import { DEFAULT_PLEDGE_STATEMENT, SESSION_NUMBER_SETTINGS } from '@wallwishes/session-config';
-import { getWallStyleOption, type EngagementConfig, type FieldsConfig, type KioskConfig, type ThemeMode } from '@wallwishes/types';
+import { FIELDS_CONFIG_KEYS, getWallStyleOption, type EngagementConfig, type FieldsConfig, type KioskConfig, type ThemeMode } from '@wallwishes/types';
 import { FONTS, useAppTheme } from '@/context/ThemeContext';
 import { ImageUploadCard } from './ImageUploadCard';
 import { M3Chip } from './M3Chip';
@@ -515,10 +515,19 @@ export function SessionEngagementSection({
 }
 
 const INTAKE_LABELS = {
+  name: 'Full Name',
   organization: 'Org / Role',
   email: 'Email',
   phone: 'Phone',
   message: 'Pledge Note',
+} as const;
+
+const INTAKE_FIELD_TITLES = {
+  name: 'Full Name Field',
+  organization: 'Organization Field',
+  email: 'Email Field',
+  phone: 'Phone Field',
+  message: 'Message Field',
 } as const;
 
 export function SessionIntakeSection({
@@ -535,7 +544,7 @@ export function SessionIntakeSection({
   if (compact) {
     return (
       <View style={styles.chipRow}>
-        {(Object.keys(INTAKE_LABELS) as Array<keyof FieldsConfig>).map((key) => (
+        {FIELDS_CONFIG_KEYS.map((key) => (
           <M3Chip
             key={key}
             label={INTAKE_LABELS[key]}
@@ -549,7 +558,7 @@ export function SessionIntakeSection({
 
   return (
     <View style={styles.section}>
-      {(['organization', 'email', 'phone', 'message'] as Array<keyof FieldsConfig>).map((key) => {
+      {FIELDS_CONFIG_KEYS.map((key) => {
         const field = fields[key];
         return (
           <View
@@ -563,7 +572,7 @@ export function SessionIntakeSection({
             ]}
           >
             <Text style={[styles.groupLabel, { color: palette.onSurface, fontFamily: FONTS.bodyBold }]}>
-              {key.charAt(0).toUpperCase() + key.slice(1)} Field
+              {INTAKE_FIELD_TITLES[key]}
             </Text>
             <M3SwitchRow
               boxed={false}

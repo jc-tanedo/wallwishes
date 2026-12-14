@@ -3,7 +3,7 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { Button, ButtonGroup, Chip, Slider, Switch, TextField } from 'm3-expressive-react';
 import { ChevronRight, Sparkles } from 'lucide-react';
-import { getWallStyleOption, type EngagementConfig, type FieldsConfig, type KioskConfig } from '@/lib/types';
+import { FIELDS_CONFIG_KEYS, getWallStyleOption, type EngagementConfig, type FieldsConfig, type KioskConfig } from '@/lib/types';
 import { DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
 import { WallStyleGalleryDialog, WallStyleThumbnail } from '@/components/WallStyleGalleryDialog';
 
@@ -50,6 +50,7 @@ export function SessionSafetyFields({ kioskConfig, setKioskConfig, requireModera
       {kioskConfig.lock_enabled && (
         <TextField
           variant="outlined"
+          style={{ minWidth: 0 }}
           label="Staff Unlock PIN (4–8 digits, optional)"
           maxLength={8}
           placeholder="Leave blank for 2.5s press-and-hold unlock"
@@ -99,9 +100,10 @@ export function SessionSafetyFields({ kioskConfig, setKioskConfig, requireModera
               />
             </div>
 
-            {customAttractText && <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {customAttractText && <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
               <TextField
                 variant="outlined"
+                style={{ minWidth: 0 }}
                 label="Attract Headline"
                 required
                 maxLength={120}
@@ -115,6 +117,7 @@ export function SessionSafetyFields({ kioskConfig, setKioskConfig, requireModera
               />
               <TextField
                 variant="outlined"
+                style={{ minWidth: 0 }}
                 label="Attract Subtext"
                 maxLength={240}
                 value={kioskConfig.attract_subtext}
@@ -206,7 +209,7 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
   return (
     <>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className={showLayout ? 'grid grid-cols-1 gap-4 sm:grid-cols-2' : 'flex flex-col gap-4'}>
         {showLayout && <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
           <div>
             <div className="text-sm font-semibold">Showcase Wall Layout</div>
@@ -334,35 +337,44 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
         </label>
 
         {engagementConfig.goal_enabled && (
-          <div className="grid grid-cols-1 gap-4 pt-1 sm:grid-cols-3">
-            <TextField
-              variant="outlined"
-              type="number"
-              label="Target Pledges"
-              inputProps={{ min: 5, max: 100000 }}
-              value={String(engagementConfig.goal_target)}
-              onChange={(e) =>
-                setEngagementConfig((prev) => ({
-                  ...prev,
-                  goal_target: Number(e.target.value) || 5,
-                }))
-              }
-            />
-            <TextField
-              variant="outlined"
-              label="Goal Label"
-              required
-              maxLength={60}
-              value={engagementConfig.goal_label}
-              onChange={(e) =>
-                setEngagementConfig((prev) => ({
-                  ...prev,
-                  goal_label: e.target.value,
-                }))
-              }
-            />
-            <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--md-sys-color-outline-variant)] px-4 py-3 text-sm font-semibold">
-              <span>Milestone Celebrations</span>
+          <div className="flex flex-col gap-4 pt-1">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
+              <TextField
+                variant="outlined"
+                style={{ minWidth: 0 }}
+                type="number"
+                label="Target Pledges"
+                inputProps={{ min: 5, max: 100000 }}
+                value={String(engagementConfig.goal_target)}
+                onChange={(e) =>
+                  setEngagementConfig((prev) => ({
+                    ...prev,
+                    goal_target: Number(e.target.value) || 5,
+                  }))
+                }
+              />
+              <TextField
+                variant="outlined"
+                style={{ minWidth: 0 }}
+                label="Goal Label"
+                required
+                maxLength={60}
+                value={engagementConfig.goal_label}
+                onChange={(e) =>
+                  setEngagementConfig((prev) => ({
+                    ...prev,
+                    goal_label: e.target.value,
+                  }))
+                }
+              />
+            </div>
+            <label className="flex items-center justify-between gap-4 rounded-xl border border-[var(--md-sys-color-outline-variant)] px-4 py-3 text-sm font-semibold">
+              <div>
+                <div>Milestone Celebrations</div>
+                <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
+                  Celebrate at 25%, 50%, 75%, and 100% of your pledge goal.
+                </p>
+              </div>
               <Switch
                 selected={engagementConfig.milestones_enabled}
                 onChange={(_ev, value) =>
@@ -380,7 +392,21 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
   );
 }
 
-const intakeLabels = { organization: 'Org / Role', email: 'Email', phone: 'Phone', message: 'Pledge Note' } as const;
+const intakeLabels = {
+  name: 'Full Name',
+  organization: 'Org / Role',
+  email: 'Email',
+  phone: 'Phone',
+  message: 'Pledge Note',
+} as const;
+
+const intakeFieldTitles = {
+  name: 'Full Name Field',
+  organization: 'Organization Field',
+  email: 'Email Field',
+  phone: 'Phone Field',
+  message: 'Message Field',
+} as const;
 
 export function SessionIntakeFields({ fields, onChange, compact = false }: {
   fields: FieldsConfig;
@@ -389,7 +415,7 @@ export function SessionIntakeFields({ fields, onChange, compact = false }: {
 }) {
   if (compact) return (
     <div className="flex flex-wrap gap-2">
-      {(Object.keys(intakeLabels) as Array<keyof FieldsConfig>).map((key) => (
+      {FIELDS_CONFIG_KEYS.map((key) => (
         <Chip key={key} type="button" variant="filter" label={intakeLabels[key]} selected={fields[key].enabled}
           onChange={() => onChange(key, { enabled: !fields[key].enabled })} />
       ))}
@@ -398,9 +424,7 @@ export function SessionIntakeFields({ fields, onChange, compact = false }: {
 
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-      {(
-        ['organization', 'email', 'phone', 'message'] as Array<keyof FieldsConfig>
-      ).map((key) => {
+      {FIELDS_CONFIG_KEYS.map((key) => {
         const field = fields[key];
         return (
           <div
@@ -408,7 +432,7 @@ export function SessionIntakeFields({ fields, onChange, compact = false }: {
             className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4"
           >
             <div className="flex items-center justify-between">
-              <span className="text-sm font-bold capitalize">{key} Field</span>
+              <span className="text-sm font-bold">{intakeFieldTitles[key]}</span>
               <div className="flex items-center gap-4">
                 <label className="flex items-center gap-2 text-xs">
                   <span>Enabled</span>
@@ -429,6 +453,7 @@ export function SessionIntakeFields({ fields, onChange, compact = false }: {
             </div>
             <TextField
               variant="outlined"
+              style={{ minWidth: 0 }}
               label="Field Label"
               disabled={!field.enabled}
               value={field.label}

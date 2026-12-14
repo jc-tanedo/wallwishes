@@ -2,15 +2,16 @@
 
 import React, { useMemo, useState } from 'react';
 import { Button, ButtonGroup, generateColorScheme } from 'm3-expressive-react';
-import { Lock, Monitor, RotateCcw, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
+import { Clock, Lock, Monitor, PenLine, RotateCcw, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
-import { DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
-import { getWallStyleOption } from '@/lib/types';
+import { DEFAULT_KIOSK_CONFIG, DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
+import { FIELDS_CONFIG_KEYS, getWallStyleOption } from '@/lib/types';
 import { getWallStyle, getWallStyleAnimation } from '@/lib/wall-styles';
-import type {
-  WallWizardDraft,
-  WallWizardStepId,
-  WizardPreviewMode,
+import {
+  resolveEffectivePreviewMode,
+  type WallWizardDraft,
+  type WallWizardStepId,
+  type WizardPreviewMode,
 } from '@/lib/wall-wizard';
 
 const SAMPLE_PLEDGES = [
@@ -78,8 +79,16 @@ export function WallWizardPreview({
   const displayTitle = draft.title.trim() || 'Community Pledge Wall';
   const displaySubtitle = draft.subtitle.trim();
   const displayPrompt = draft.pledge_statement.trim() || DEFAULT_PLEDGE_STATEMENT;
+  const effectivePreviewMode = resolveEffectivePreviewMode(
+    previewMode,
+    draft.kiosk_config.attract_enabled
+  );
+  const showNameOnWall = draft.show_pledge_names && draft.fields_config.name.enabled;
+  const attractHeadline =
+    draft.kiosk_config.attract_headline.trim() || DEFAULT_KIOSK_CONFIG.attract_headline;
+  const attractSubtext = draft.kiosk_config.attract_subtext.trim();
 
-  const enabledExtraFields = (['organization', 'email', 'phone', 'message'] as const)
+  const enabledFields = FIELDS_CONFIG_KEYS
     .filter((key) => draft.fields_config[key].enabled)
     .map((key) => ({
       key,
@@ -102,7 +111,7 @@ export function WallWizardPreview({
           <span className="text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
             Live Preview
           </span>
-          {previewMode === 'wall' && (
+          {effectivePreviewMode === 'wall' && (
             <Button
               type="button"
               variant="text"
@@ -121,9 +130,9 @@ export function WallWizardPreview({
           selectionMode="single"
           selectionRequired
           aria-label="Preview screen"
-          value={previewMode}
+          value={effectivePreviewMode}
           onChange={(_ev, val) => {
-            if (val === 'wall' || val === 'kiosk') {
+            if (val === 'wall' || val === 'kiosk' || val === 'attract') {
               onPreviewModeChange(val);
             }
           }}
@@ -140,10 +149,18 @@ export function WallWizardPreview({
               <span>Kiosk</span>
             </span>
           </Button>
+          {draft.kiosk_config.attract_enabled && (
+            <Button type="button" value="attract" variant="outlined" size="xs">
+              <span className="inline-flex items-center gap-1">
+                <PenLine className="h-3.5 w-3.5" />
+                <span>Attract</span>
+              </span>
+            </Button>
+          )}
         </ButtonGroup>
       </div>
 
-      {previewMode === 'wall' ? (
+      {effectivePreviewMode === 'wall' ? (
         <div
           style={{
             background: styleSpec ? styleSpec.boardBackground : scheme['surface'],
@@ -325,9 +342,9 @@ export function WallWizardPreview({
                       </svg>
                     </div>
 
-                    {(draft.show_pledge_names || draft.fields_config.organization.enabled) && (
+                    {(showNameOnWall || draft.fields_config.organization.enabled) && (
                       <div className="mt-0.5 text-center leading-tight">
-                        {draft.show_pledge_names && (
+                        {showNameOnWall && (
                           <div
                             style={{
                               color: styleSpec ? styleSpec.nameColor : scheme['on-surface'],
@@ -370,6 +387,69 @@ export function WallWizardPreview({
             )}
           </div>
         </div>
+      ) : effectivePreviewMode === 'attract' ? (
+        <button
+          type="button"
+          onClick={() => onPreviewModeChange('kiosk')}
+          aria-label="Preview idle attract screen. Click to switch back to guest kiosk form."
+          style={{
+            backgroundColor: scheme['surface'],
+            color: scheme['on-surface'],
+            borderColor: scheme['outline-variant'],
+          }}
+          className="relative flex aspect-[16/11] w-full cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border p-4 text-center shadow-sm transition-opacity hover:opacity-95"
+        >
+          <span
+            style={{
+              backgroundColor: scheme['surface-container-high'],
+              color: scheme['on-surface-variant'],
+            }}
+            className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold"
+          >
+            <Clock className="h-2.5 w-2.5" />
+            After {draft.kiosk_config.attract_idle_seconds}s idle
+          </span>
+
+          {draft.logo_data_url && (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-1 shadow-xs ring-1 ring-black/10">
+              <img src={draft.logo_data_url} alt="" className="h-full w-full object-contain" />
+            </div>
+          )}
+
+          <div className="max-w-[90%] space-y-1">
+            <div
+              style={{ color: scheme['primary'] }}
+              className="truncate text-[9px] font-bold uppercase tracking-widest"
+            >
+              {displayTitle}
+            </div>
+            <div className="line-clamp-2 font-brand text-sm font-extrabold leading-tight">
+              {attractHeadline}
+            </div>
+            {attractSubtext && (
+              <p
+                style={{ color: scheme['on-surface-variant'] }}
+                className="mx-auto line-clamp-2 max-w-[85%] text-[10px] leading-snug"
+              >
+                {attractSubtext}
+              </p>
+            )}
+            <p className="mx-auto line-clamp-1 max-w-[90%] font-brand text-[10px] italic opacity-85">
+              “{displayPrompt}”
+            </p>
+          </div>
+
+          <span
+            style={{
+              backgroundColor: scheme['primary'],
+              color: scheme['on-primary'],
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[10px] font-bold shadow-sm"
+          >
+            <PenLine className="h-3 w-3" />
+            <span>Tap anywhere to sign</span>
+          </span>
+        </button>
       ) : (
         <div
           style={{
@@ -396,43 +476,36 @@ export function WallWizardPreview({
             </div>
           </div>
 
-          <div className="my-2 flex flex-wrap gap-1.5">
-            <span
-              style={{
-                backgroundColor: scheme['surface-container-low'],
-                borderColor: scheme['outline-variant'],
-              }}
-              className="rounded-lg border px-2 py-1 text-[10px] font-medium"
-            >
-              Full Name *
-            </span>
-            {enabledExtraFields.map((field) => (
-              <span
-                key={field.key}
-                style={{
-                  backgroundColor: scheme['surface-container-low'],
-                  borderColor: scheme['outline-variant'],
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px]"
-              >
-                <span>
-                  {field.label}
-                  {field.required ? ' *' : ''}
-                </span>
-                {field.isPrivate && (
-                  <span
-                    style={{
-                      backgroundColor: scheme['secondary-container'],
-                      color: scheme['on-secondary-container'],
-                    }}
-                    className="rounded px-1 text-[8px] font-semibold"
-                  >
-                    Private
+          {enabledFields.length > 0 && (
+            <div className="my-2 flex flex-wrap gap-1.5">
+              {enabledFields.map((field) => (
+                <span
+                  key={field.key}
+                  style={{
+                    backgroundColor: scheme['surface-container-low'],
+                    borderColor: scheme['outline-variant'],
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px]"
+                >
+                  <span>
+                    {field.label}
+                    {field.required ? ' *' : ''}
                   </span>
-                )}
-              </span>
-            ))}
-          </div>
+                  {field.isPrivate && (
+                    <span
+                      style={{
+                        backgroundColor: scheme['secondary-container'],
+                        color: scheme['on-secondary-container'],
+                      }}
+                      className="rounded px-1 text-[8px] font-semibold"
+                    >
+                      Private
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
 
           <div className="flex flex-1 flex-col justify-center rounded-xl border border-black/10 bg-white px-4 py-2 shadow-inner">
             <svg viewBox="0 0 180 42" className="mx-auto h-9 w-full max-w-[180px]" fill="none" aria-hidden="true">
@@ -472,6 +545,20 @@ export function WallWizardPreview({
                   Kiosk lock
                 </span>
               )}
+              {draft.kiosk_config.attract_enabled && (
+                <button
+                  type="button"
+                  onClick={() => onPreviewModeChange('attract')}
+                  style={{
+                    backgroundColor: scheme['secondary-container'],
+                    color: scheme['on-secondary-container'],
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-0.5 rounded-full px-2 py-0.5 font-semibold hover:opacity-90"
+                >
+                  <Clock className="h-2.5 w-2.5" />
+                  Attract {draft.kiosk_config.attract_idle_seconds}s
+                </button>
+              )}
               {draft.engagement_config.keepsake_enabled && (
                 <span
                   style={{
@@ -509,10 +596,17 @@ export function WallWizardPreview({
         <span className="rounded-full bg-[var(--md-sys-color-surface-container)] px-2.5 py-0.5">
           {draft.default_theme === 'dark' ? 'Dark' : 'Light'}
         </span>
-        {activeStep === 'guests' && previewMode === 'kiosk' && (
+        {effectivePreviewMode === 'attract' ? (
           <span className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-0.5 font-medium text-[var(--md-sys-color-on-secondary-container)]">
-            Showing Guest View
+            Showing Idle Attract ({draft.kiosk_config.attract_idle_seconds}s)
           </span>
+        ) : (
+          activeStep === 'guests' &&
+          effectivePreviewMode === 'kiosk' && (
+            <span className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-0.5 font-medium text-[var(--md-sys-color-on-secondary-container)]">
+              Showing Guest View
+            </span>
+          )
         )}
       </div>
     </div>

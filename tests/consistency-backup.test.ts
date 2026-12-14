@@ -2,7 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { BACKUP_IMPORT_BATCH_SIZE, insertPledgesBatch } from '@/lib/db';
 import { normalizeEngagementConfig } from '@/lib/engagement';
-import { DEFAULT_FIELDS_CONFIG, MAX_BACKUP_PLEDGES, sessionBackupSchema } from '@/lib/types';
+import {
+  DEFAULT_FIELDS_CONFIG,
+  MAX_BACKUP_PLEDGES,
+  createSessionSchema,
+  sessionBackupSchema,
+  updateSessionSchema,
+} from '@/lib/types';
 
 function makeValidBackupPledge(idx: number) {
   return {
@@ -157,5 +163,42 @@ describe('Backup pledge limit and batched DB import', () => {
       /invalid SVG path characters/i
     );
     assert.equal(calls.length, 0);
+  });
+
+  it('fills default fields_config.name for legacy 4-key payloads while keeping partial updates free of injected defaults', () => {
+    const legacyFields = {
+      organization: { enabled: true, required: false, label: 'Organization / Role' },
+      email: { enabled: false, required: false, label: 'Email Address' },
+      phone: { enabled: false, required: false, label: 'Phone Number' },
+      message: { enabled: false, required: false, label: 'Personal Pledge Note' },
+    };
+
+    assert.deepEqual(DEFAULT_FIELDS_CONFIG.name, {
+      enabled: true,
+      required: false,
+      label: 'Full Name',
+    });
+
+    const parsedCreate = createSessionSchema.parse({
+      title: 'Legacy Client Session',
+      fields_config: legacyFields,
+    });
+    assert.deepEqual(parsedCreate.fields_config.name, DEFAULT_FIELDS_CONFIG.name);
+
+    const parsedBackup = sessionBackupSchema.parse({
+      ...makeBackupHeader(),
+      session: {
+        ...makeBackupHeader().session,
+        fields_config: legacyFields,
+      },
+      pledges: [makeValidBackupPledge(0)],
+    });
+    assert.deepEqual(parsedBackup.session.fields_config?.name, DEFAULT_FIELDS_CONFIG.name);
+
+    const parsedPatch = updateSessionSchema.parse({
+      fields_config: { email: { enabled: true } },
+    });
+    assert.ok(parsedPatch.fields_config);
+    assert.equal('name' in parsedPatch.fields_config, false);
   });
 });

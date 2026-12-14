@@ -4,6 +4,7 @@ import {
   DEFAULT_ENGAGEMENT_CONFIG,
   DEFAULT_FIELDS_CONFIG,
   DEFAULT_KIOSK_CONFIG,
+  FIELDS_CONFIG_KEYS,
 } from '@/lib/types';
 import { DEFAULT_PLEDGE_STATEMENT, SESSION_PRESETS } from '@/lib/session-config';
 import {
@@ -14,6 +15,7 @@ import {
   getNextWizardStep,
   getPreviousWizardStep,
   getWizardStepIndex,
+  resolveEffectivePreviewMode,
   validateWizardStep,
   type WallWizardDraft,
 } from '@/lib/wall-wizard';
@@ -33,6 +35,7 @@ function makeDraft(overrides?: Partial<WallWizardDraft>): WallWizardDraft {
     kiosk_config: { ...DEFAULT_KIOSK_CONFIG },
     engagement_config: { ...DEFAULT_ENGAGEMENT_CONFIG },
     fields_config: {
+      name: { ...DEFAULT_FIELDS_CONFIG.name },
       organization: { ...DEFAULT_FIELDS_CONFIG.organization },
       email: { ...DEFAULT_FIELDS_CONFIG.email },
       phone: { ...DEFAULT_FIELDS_CONFIG.phone },
@@ -66,6 +69,18 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
     assert.equal(getNextWizardStep('basics'), 'style');
     assert.equal(getNextWizardStep('guests'), 'review');
     assert.equal(getNextWizardStep('review'), null);
+
+    assert.deepEqual(FIELDS_CONFIG_KEYS, ['name', 'organization', 'email', 'phone', 'message']);
+    assert.deepEqual(DEFAULT_FIELDS_CONFIG.name, {
+      enabled: true,
+      required: false,
+      label: 'Full Name',
+    });
+
+    assert.equal(resolveEffectivePreviewMode('attract', true), 'attract');
+    assert.equal(resolveEffectivePreviewMode('attract', false), 'kiosk');
+    assert.equal(resolveEffectivePreviewMode('wall', false), 'wall');
+    assert.equal(resolveEffectivePreviewMode('kiosk', true), 'kiosk');
 
     assert.deepEqual(
       WALL_WIZARD_PRESET_CARDS.map((p) => p.id),
@@ -111,6 +126,24 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
     const fieldRes = validateWizardStep('review', blankField);
     assert.equal(fieldRes.ok, false);
     if (!fieldRes.ok) assert.equal(fieldRes.targetStep, 'guests');
+
+    const blankName = makeDraft({
+      fields_config: {
+        ...makeDraft().fields_config,
+        name: { enabled: true, required: false, label: '  ' },
+      },
+    });
+    const blankNameRes = validateWizardStep('guests', blankName);
+    assert.equal(blankNameRes.ok, false);
+    if (!blankNameRes.ok) assert.equal(blankNameRes.targetStep, 'guests');
+
+    const disabledBlankName = makeDraft({
+      fields_config: {
+        ...makeDraft().fields_config,
+        name: { enabled: false, required: false, label: '  ' },
+      },
+    });
+    assert.deepEqual(validateWizardStep('guests', disabledBlankName), { ok: true });
   });
 
   it('builds plain-English review cards reflecting classic, themed styles, intake, and safety', () => {
@@ -168,5 +201,34 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
     assert.match(kioskText, /PIN lock/);
     assert.match(safetyText, /Pre-moderation/);
     assert.match(safetyText, /250/);
+    assert.match(kioskText, /Full Name/);
+
+    const noNameSummary = buildWizardReviewSummary(
+      makeDraft({
+        fields_config: {
+          ...makeDraft().fields_config,
+          name: { enabled: false, required: false, label: 'Full Name' },
+          organization: { enabled: true, required: false, label: 'Organization / Role' },
+          email: { enabled: false, required: false, label: 'Email Address' },
+          phone: { enabled: false, required: false, label: 'Phone Number' },
+          message: { enabled: false, required: false, label: 'Personal Pledge Note' },
+        },
+      })
+    );
+    assert.doesNotMatch(noNameSummary[2].items[0], /Full Name/);
+    assert.match(noNameSummary[2].items[0], /Guest Form: Signature, Organization \/ Role/);
+
+    const signatureOnlySummary = buildWizardReviewSummary(
+      makeDraft({
+        fields_config: {
+          name: { enabled: false, required: false, label: 'Full Name' },
+          organization: { enabled: false, required: false, label: 'Organization / Role' },
+          email: { enabled: false, required: false, label: 'Email Address' },
+          phone: { enabled: false, required: false, label: 'Phone Number' },
+          message: { enabled: false, required: false, label: 'Personal Pledge Note' },
+        },
+      })
+    );
+    assert.equal(signatureOnlySummary[2].items[0], 'Guest Form: Signature only');
   });
 });

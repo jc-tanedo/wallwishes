@@ -32,6 +32,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { shareKeepsakePng } from '@/lib/keepsake-client';
 import { isKioskLocked } from '@/lib/session-config';
 import { useKioskScreen } from '@/lib/live-session/react';
+import { normalizeFieldsConfig } from '@/lib/types';
 import { buildPublicUrl, withBasePath } from '@/lib/url';
 
 export default function PledgeKioskPage() {
@@ -146,12 +147,13 @@ export default function PledgeKioskPage() {
       return;
     }
 
+    const fc = normalizeFieldsConfig(session.fields_config);
     const payload = {
-      name: name.trim(),
-      organization: organization.trim() || null,
-      email: email.trim() || null,
-      phone: phone.trim() || null,
-      message: message.trim() || null,
+      name: fc.name.enabled ? name.trim() : '',
+      organization: fc.organization.enabled ? organization.trim() || null : null,
+      email: fc.email.enabled ? email.trim() || null : null,
+      phone: fc.phone.enabled ? phone.trim() || null : null,
+      message: fc.message.enabled ? message.trim() || null : null,
       paths,
     };
 
@@ -199,7 +201,7 @@ export default function PledgeKioskPage() {
     );
   }
 
-  const fc = session.fields_config;
+  const fc = normalizeFieldsConfig(session.fields_config);
   const kioskConfig = session.kiosk_config;
   const kioskLocked = isKioskLocked(kioskConfig, unlockedLocally);
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -393,64 +395,74 @@ export default function PledgeKioskPage() {
           className="rounded-[28px] p-5 sm:p-6 bg-[var(--md-sys-color-surface-container-low)]"
         >
           <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <TextField
-                variant="outlined"
-                label="Full Name (optional)"
-                maxLength={100}
-                placeholder="Enter your name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                disabled={submitting}
-                supportingText={
-                  session.show_pledge_names
-                    ? undefined
-                    : 'Saved for event records only — not shown on the showcase wall.'
-                }
-              />
+            {(fc.name.enabled || fc.organization.enabled || fc.email.enabled || fc.phone.enabled) && (
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4">
+                {fc.name.enabled && (
+                  <TextField
+                    variant="outlined"
+                    style={{ minWidth: 0 }}
+                    label={fc.name.label}
+                    required={fc.name.required}
+                    maxLength={100}
+                    placeholder="Enter your name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    disabled={submitting}
+                    supportingText={
+                      session.show_pledge_names
+                        ? undefined
+                        : 'Saved for event records only — not shown on the showcase wall.'
+                    }
+                  />
+                )}
 
-              {fc.organization.enabled && (
-                <TextField
-                  variant="outlined"
-                  label={fc.organization.label}
-                  required={fc.organization.required}
-                  placeholder="Company, role, or city"
-                  value={organization}
-                  onChange={(e) => setOrganization(e.target.value)}
-                  disabled={submitting}
-                />
-              )}
+                {fc.organization.enabled && (
+                  <TextField
+                    variant="outlined"
+                    style={{ minWidth: 0 }}
+                    label={fc.organization.label}
+                    required={fc.organization.required}
+                    placeholder="Company, role, or city"
+                    value={organization}
+                    onChange={(e) => setOrganization(e.target.value)}
+                    disabled={submitting}
+                  />
+                )}
 
-              {fc.email.enabled && (
-                <TextField
-                  variant="outlined"
-                  type="email"
-                  label={fc.email.label}
-                  required={fc.email.required}
-                  placeholder="name@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  disabled={submitting}
-                />
-              )}
+                {fc.email.enabled && (
+                  <TextField
+                    variant="outlined"
+                    style={{ minWidth: 0 }}
+                    type="email"
+                    label={fc.email.label}
+                    required={fc.email.required}
+                    placeholder="name@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={submitting}
+                  />
+                )}
 
-              {fc.phone.enabled && (
-                <TextField
-                  variant="outlined"
-                  type="tel"
-                  label={fc.phone.label}
-                  required={fc.phone.required}
-                  placeholder="+1 555 0100"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  disabled={submitting}
-                />
-              )}
-            </div>
+                {fc.phone.enabled && (
+                  <TextField
+                    variant="outlined"
+                    style={{ minWidth: 0 }}
+                    type="tel"
+                    label={fc.phone.label}
+                    required={fc.phone.required}
+                    placeholder="+1 555 0100"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    disabled={submitting}
+                  />
+                )}
+              </div>
+            )}
 
             {fc.message.enabled && (
               <TextField
                 variant="outlined"
+                style={{ minWidth: 0 }}
                 label={fc.message.label}
                 required={fc.message.required}
                 multiline

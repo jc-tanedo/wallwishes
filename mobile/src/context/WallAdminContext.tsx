@@ -15,6 +15,7 @@ import type { ConnectionStatus } from '@wallwishes/live-session/runtime';
 import { OrganizerRequestError } from '@wallwishes/organizer-client';
 import {
   DEFAULT_KIOSK_CONFIG,
+  normalizeFieldsConfig,
   type KioskConfig,
   type PledgeRecord,
   type SessionAdmin,
@@ -64,6 +65,7 @@ function normalizeCachedSession(raw: SessionPublic | SessionAdmin): SessionAdmin
   return {
     ...raw,
     kiosk_config: kioskConfig,
+    fields_config: normalizeFieldsConfig(raw.fields_config),
   };
 }
 

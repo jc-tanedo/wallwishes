@@ -9,11 +9,18 @@ import {
   kioskConfigSchema,
   type KioskConfig,
 } from './session-config';
-import type { FieldsConfig, ThemeMode } from './types';
+import { FIELDS_CONFIG_KEYS, type FieldsConfig, type ThemeMode } from './types';
 
 export const WALL_WIZARD_STEPS = ['basics', 'style', 'guests', 'review'] as const;
 export type WallWizardStepId = (typeof WALL_WIZARD_STEPS)[number];
-export type WizardPreviewMode = 'wall' | 'kiosk';
+export type WizardPreviewMode = 'wall' | 'kiosk' | 'attract';
+
+export function resolveEffectivePreviewMode(
+  mode: WizardPreviewMode,
+  attractEnabled: boolean
+): WizardPreviewMode {
+  return mode === 'attract' && !attractEnabled ? 'kiosk' : mode;
+}
 
 export interface WallWizardStepMeta {
   index: number;
@@ -147,7 +154,7 @@ export function validateWizardStep(
     };
   }
 
-  const blankField = (['organization', 'email', 'phone', 'message'] as const).find(
+  const blankField = FIELDS_CONFIG_KEYS.find(
     (key) => draft.fields_config[key].enabled && !draft.fields_config[key].label.trim()
   );
   if (blankField) {
@@ -187,7 +194,7 @@ export function buildWizardReviewSummary(draft: WallWizardDraft): WizardReviewSe
     `Display: ${draft.show_showcase_header ? 'Header banner on' : 'Full-bleed wall (no header)'} · ${draft.show_pledge_names ? 'Signer names shown' : 'Signatures only'}`,
   ];
 
-  const enabledFields = (['organization', 'email', 'phone', 'message'] as const)
+  const enabledFields = FIELDS_CONFIG_KEYS
     .filter((key) => draft.fields_config[key].enabled)
     .map((key) => draft.fields_config[key].label.trim() || key);
 
@@ -198,7 +205,7 @@ export function buildWizardReviewSummary(draft: WallWizardDraft): WizardReviewSe
     : 'Open kiosk (no staff lock)';
 
   const kioskItems = [
-    `Guest Form: Signature & Name${enabledFields.length ? `, ${enabledFields.join(', ')}` : ' only'}`,
+    `Guest Form: Signature${enabledFields.length ? `, ${enabledFields.join(', ')}` : ' only'}`,
     `Kiosk Access: ${lockLabel}`,
     `Idle Screen: ${draft.kiosk_config.attract_enabled ? `Invite screen after ${draft.kiosk_config.attract_idle_seconds}s` : 'Off'}`,
   ];

@@ -49,7 +49,11 @@ export interface FieldSetting {
   label: string;
 }
 
+export const FIELDS_CONFIG_KEYS = ['name', 'organization', 'email', 'phone', 'message'] as const;
+export type FieldConfigKey = (typeof FIELDS_CONFIG_KEYS)[number];
+
 export interface FieldsConfig {
+  name: FieldSetting;
   organization: FieldSetting;
   email: FieldSetting;
   phone: FieldSetting;
@@ -57,6 +61,11 @@ export interface FieldsConfig {
 }
 
 export const DEFAULT_FIELDS_CONFIG: FieldsConfig = {
+  name: {
+    enabled: true,
+    required: false,
+    label: 'Full Name',
+  },
   organization: {
     enabled: true,
     required: false,
@@ -78,6 +87,19 @@ export const DEFAULT_FIELDS_CONFIG: FieldsConfig = {
     label: 'Personal Pledge Note',
   },
 };
+
+export function normalizeFieldsConfig(
+  raw: Partial<Record<FieldConfigKey, Partial<FieldSetting> | undefined>> | null | undefined
+): FieldsConfig {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  return {
+    name: { ...DEFAULT_FIELDS_CONFIG.name, ...source.name },
+    organization: { ...DEFAULT_FIELDS_CONFIG.organization, ...source.organization },
+    email: { ...DEFAULT_FIELDS_CONFIG.email, ...source.email },
+    phone: { ...DEFAULT_FIELDS_CONFIG.phone, ...source.phone },
+    message: { ...DEFAULT_FIELDS_CONFIG.message, ...source.message },
+  };
+}
 
 export const SEED_COLOR_PRESETS = [
   { name: 'Royal Indigo', hex: '#4A3B8C' },
@@ -231,11 +253,16 @@ export const fieldSettingSchema = z.object({
   label: z.string().trim().min(1).max(60),
 });
 
-export const fieldsConfigSchema = z.object({
+const fieldsConfigObjectSchema = z.object({
+  name: fieldSettingSchema,
   organization: fieldSettingSchema,
   email: fieldSettingSchema,
   phone: fieldSettingSchema,
   message: fieldSettingSchema,
+});
+
+export const fieldsConfigSchema = fieldsConfigObjectSchema.extend({
+  name: fieldSettingSchema.optional().default(DEFAULT_FIELDS_CONFIG.name),
 });
 
 const hexColorSchema = z
@@ -338,7 +365,7 @@ export const updateSessionSchema = z.object({
   kiosk_config: kioskConfigSchema.partial().optional(),
   engagement_config: engagementConfigSchema.partial().optional(),
   showcase_background: showcaseBackgroundSchema.nullable().optional(),
-  fields_config: fieldsConfigSchema.deepPartial().optional(),
+  fields_config: fieldsConfigObjectSchema.deepPartial().optional(),
 });
 
 export const MAX_TOTAL_SIGNATURE_CHARS = 750_000;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, type Dispatch, type SetStateAction } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -136,6 +136,20 @@ export default function CreateWallScreen() {
     ? WALL_WIZARD_STEP_META[getWizardStepIndex(nextStepId)]
     : null;
 
+  const handleKioskConfigChange: Dispatch<SetStateAction<KioskConfig>> = (action) => {
+    const next = typeof action === 'function' ? action(kioskConfig) : action;
+    setKioskConfig(next);
+    if (!kioskConfig.attract_enabled && next.attract_enabled) {
+      setPreviewMode('attract');
+    } else if (
+      kioskConfig.attract_enabled &&
+      !next.attract_enabled &&
+      previewMode === 'attract'
+    ) {
+      setPreviewMode('kiosk');
+    }
+  };
+
   const applyPreset = (name: PresetKey) => {
     const preset = SESSION_PRESETS[name];
     setActivePreset(name);
@@ -145,6 +159,9 @@ export default function CreateWallScreen() {
     setRequireModeration(preset.require_moderation);
     setKioskConfig({ ...preset.kiosk_config });
     setEngagementConfig({ ...preset.engagement_config });
+    if (!preset.kiosk_config.attract_enabled && previewMode === 'attract') {
+      setPreviewMode('wall');
+    }
   };
 
   const updateFieldConfig = (
@@ -718,6 +735,14 @@ export default function CreateWallScreen() {
                     >
                       What Guests Fill Out
                     </Text>
+                    <Text
+                      style={[
+                        styles.helperText,
+                        { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
+                      ]}
+                    >
+                      Signature is always included. Tap any field to show or hide it on the kiosk.
+                    </Text>
                     <SessionIntakeSection
                       fields={fieldsConfig}
                       onChange={updateFieldConfig}
@@ -765,7 +790,7 @@ export default function CreateWallScreen() {
                   >
                     <SessionSafetySection
                       kioskConfig={kioskConfig}
-                      setKioskConfig={setKioskConfig}
+                      setKioskConfig={handleKioskConfigChange}
                       requireModeration={requireModeration}
                       setRequireModeration={setRequireModeration}
                       customAttractText
