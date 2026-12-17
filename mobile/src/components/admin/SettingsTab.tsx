@@ -1,18 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Archive, ArchiveRestore, Save, Shield, Sparkles, Trash2 } from 'lucide-react-native';
-import { dirtySessionSettings } from '@wallwishes/session-config';
+import { prepareSessionSettings, type SessionSettingsDraft } from '@wallwishes/session-config';
 import {
-  DEFAULT_ENGAGEMENT_CONFIG,
-  DEFAULT_KIOSK_CONFIG,
-  engagementConfigSchema,
-  kioskConfigSchema,
-  normalizeFieldsConfig,
-  type EngagementConfig,
+  sessionToSettingsDraft,
   type FieldsConfig,
-  type KioskConfig,
   type SessionAdmin,
-  type ThemeMode,
 } from '@wallwishes/types';
 import { M3Button } from '@/components/ui/M3Button';
 import { M3Card } from '@/components/ui/M3Card';
@@ -33,25 +26,16 @@ export function SettingsTab() {
   const { show } = useSnackbar();
   const { session, pledges, savingSettings, saveSessionSettings, deleteSession } = useWallAdmin();
 
-  const [draftTitle, setDraftTitle] = useState('');
-  const [draftSubtitle, setDraftSubtitle] = useState('');
-  const [draftStatement, setDraftStatement] = useState('');
-  const [draftLogo, setDraftLogo] = useState<string | null>(null);
-  const [draftSeedColor, setDraftSeedColor] = useState('#4A3B8C');
-  const [draftDefaultTheme, setDraftDefaultTheme] = useState<ThemeMode>('light');
-  const [draftResetSeconds, setDraftResetSeconds] = useState(5);
-  const [draftCols, setDraftCols] = useState(5);
-  const [draftRows, setDraftRows] = useState(3);
-  const [draftPageInterval, setDraftPageInterval] = useState(10);
-  const [draftSpotlightSeconds, setDraftSpotlightSeconds] = useState(5);
-  const [draftFloatingSignatures, setDraftFloatingSignatures] = useState(true);
-  const [draftShowShowcaseHeader, setDraftShowShowcaseHeader] = useState(false);
-  const [draftShowPledgeNames, setDraftShowPledgeNames] = useState(true);
-  const [draftRequireModeration, setDraftRequireModeration] = useState(false);
-  const [draftKioskConfig, setDraftKioskConfig] = useState<KioskConfig>(DEFAULT_KIOSK_CONFIG);
-  const [draftEngagementConfig, setDraftEngagementConfig] =
-    useState<EngagementConfig>(DEFAULT_ENGAGEMENT_CONFIG);
-  const [draftFields, setDraftFields] = useState<FieldsConfig | null>(null);
+  const [draft, setDraft] = useState<SessionSettingsDraft | null>(null);
+  const bindDirtyField = <K extends keyof SessionSettingsDraft>(
+    key: K
+  ): React.Dispatch<React.SetStateAction<SessionSettingsDraft[K]>> => (value) => {
+    dirtyRef.current = true;
+    setDraft((current) => current ? {
+      ...current,
+      [key]: typeof value === 'function' ? value(current[key]) : value,
+    } : current);
+  };
 
   const [deleteSessionOpen, setDeleteSessionOpen] = useState(false);
   const [deletingSession, setDeletingSession] = useState(false);
@@ -64,24 +48,7 @@ export function SettingsTab() {
   const syncDraftFromSession = useCallback((s: SessionAdmin) => {
     settingsBaseline.current = s;
     dirtyRef.current = false;
-    setDraftTitle(s.title);
-    setDraftSubtitle(s.subtitle);
-    setDraftStatement(s.pledge_statement);
-    setDraftLogo(s.logo_data_url);
-    setDraftSeedColor(s.seed_color);
-    setDraftDefaultTheme(s.default_theme);
-    setDraftResetSeconds(s.kiosk_reset_seconds);
-    setDraftCols(s.grid_columns);
-    setDraftRows(s.grid_rows);
-    setDraftPageInterval(s.page_interval_seconds);
-    setDraftSpotlightSeconds(s.spotlight_seconds);
-    setDraftFloatingSignatures(s.floating_signatures);
-    setDraftShowShowcaseHeader(s.show_showcase_header);
-    setDraftShowPledgeNames(s.show_pledge_names);
-    setDraftRequireModeration(s.require_moderation);
-    setDraftKioskConfig(s.kiosk_config ?? DEFAULT_KIOSK_CONFIG);
-    setDraftEngagementConfig(s.engagement_config ?? DEFAULT_ENGAGEMENT_CONFIG);
-    setDraftFields(normalizeFieldsConfig(s.fields_config));
+    setDraft(sessionToSettingsDraft(s));
   }, []);
 
   useEffect(() => {
@@ -103,77 +70,32 @@ export function SettingsTab() {
     };
   }, [setSeedColor]);
 
-  if (!session || !draftFields) return null;
+  if (!session || !draft) return null;
 
   const updateFieldConfig = (
     key: keyof FieldsConfig,
     patch: Partial<FieldsConfig[keyof FieldsConfig]>
   ) => {
-    dirtyRef.current = true;
-    setDraftFields((prev) =>
-      prev
-        ? {
-            ...prev,
-            [key]: { ...prev[key], ...patch },
-          }
-        : prev
-    );
-  };
-
-  const withDirty = <T,>(setter: React.Dispatch<React.SetStateAction<T>>) => {
-    return (value: React.SetStateAction<T>) => {
-      dirtyRef.current = true;
-      setter(value);
-    };
+    bindDirtyField('fields_config')((prev) => ({
+      ...prev,
+      [key]: { ...prev[key], ...patch },
+    }));
   };
 
   const handleSaveSettings = async () => {
-    if (!draftTitle.trim() || !draftFields) {
-      show('Event title is required');
+    if (!draft || !settingsBaseline.current) return;
+    const result = prepareSessionSettings(settingsBaseline.current, draft);
+    if (result.status === 'invalid') {
+      show(result.message);
       return;
     }
-
-    const parsedKiosk = kioskConfigSchema.safeParse(draftKioskConfig);
-    if (!parsedKiosk.success) {
-      show(parsedKiosk.error.issues[0]?.message || 'Invalid kiosk safety configuration');
-      return;
-    }
-
-    const parsedEngagement = engagementConfigSchema.safeParse(draftEngagementConfig);
-    if (!parsedEngagement.success) {
-      show(parsedEngagement.error.issues[0]?.message || 'Invalid engagement configuration');
-      return;
-    }
-
-    if (!settingsBaseline.current) return;
-    const patch = dirtySessionSettings(settingsBaseline.current, {
-      title: draftTitle.trim(),
-      subtitle: draftSubtitle.trim(),
-      pledge_statement: draftStatement.trim(),
-      logo_data_url: draftLogo,
-      seed_color: draftSeedColor,
-      default_theme: draftDefaultTheme,
-      kiosk_reset_seconds: draftResetSeconds,
-      grid_columns: draftCols,
-      grid_rows: draftRows,
-      page_interval_seconds: draftPageInterval,
-      spotlight_seconds: draftSpotlightSeconds,
-      floating_signatures: draftFloatingSignatures,
-      show_showcase_header: draftShowShowcaseHeader,
-      show_pledge_names: draftShowPledgeNames,
-      require_moderation: draftRequireModeration,
-      kiosk_config: parsedKiosk.data,
-      engagement_config: parsedEngagement.data,
-      fields_config: draftFields,
-    });
-
-    if (Object.keys(patch).length === 0) {
+    if (result.status === 'unchanged') {
       show('No changes to save');
       return;
     }
 
     const updated = await saveSessionSettings(
-      patch,
+      result.patch,
       'Settings saved & pushed live to connected screens'
     );
     if (updated) {
@@ -202,22 +124,21 @@ export function SettingsTab() {
           Branding & Theme
         </Text>
         <SessionBrandingSection
-          title={draftTitle}
-          subtitle={draftSubtitle}
-          statement={draftStatement}
-          logoDataUrl={draftLogo}
-          seedColor={draftSeedColor}
-          defaultTheme={draftDefaultTheme}
-          setTitle={withDirty(setDraftTitle)}
-          setSubtitle={withDirty(setDraftSubtitle)}
-          setStatement={withDirty(setDraftStatement)}
-          setLogoDataUrl={withDirty(setDraftLogo)}
+          title={draft.title}
+          subtitle={draft.subtitle}
+          statement={draft.pledge_statement}
+          logoDataUrl={draft.logo_data_url}
+          seedColor={draft.seed_color}
+          defaultTheme={draft.default_theme}
+          setTitle={bindDirtyField('title')}
+          setSubtitle={bindDirtyField('subtitle')}
+          setStatement={bindDirtyField('pledge_statement')}
+          setLogoDataUrl={bindDirtyField('logo_data_url')}
           setSeedColor={(hex) => {
-            dirtyRef.current = true;
-            setDraftSeedColor(hex);
+            bindDirtyField('seed_color')(hex);
             setSeedColor(hex);
           }}
-          setDefaultTheme={withDirty(setDraftDefaultTheme)}
+          setDefaultTheme={bindDirtyField('default_theme')}
           optional={false}
         />
       </M3Card>
@@ -228,22 +149,22 @@ export function SettingsTab() {
           Showcase Layout & Kiosk Timing
         </Text>
         <SessionLayoutTimingSection
-          floatingSignatures={draftFloatingSignatures}
-          showShowcaseHeader={draftShowShowcaseHeader}
-          showPledgeNames={draftShowPledgeNames}
-          gridColumns={draftCols}
-          gridRows={draftRows}
-          pageIntervalSeconds={draftPageInterval}
-          spotlightSeconds={draftSpotlightSeconds}
-          kioskResetSeconds={draftResetSeconds}
-          setFloatingSignatures={withDirty(setDraftFloatingSignatures)}
-          setShowShowcaseHeader={withDirty(setDraftShowShowcaseHeader)}
-          setShowPledgeNames={withDirty(setDraftShowPledgeNames)}
-          setGridColumns={withDirty(setDraftCols)}
-          setGridRows={withDirty(setDraftRows)}
-          setPageIntervalSeconds={withDirty(setDraftPageInterval)}
-          setSpotlightSeconds={withDirty(setDraftSpotlightSeconds)}
-          setKioskResetSeconds={withDirty(setDraftResetSeconds)}
+          floatingSignatures={draft.floating_signatures}
+          showShowcaseHeader={draft.show_showcase_header}
+          showPledgeNames={draft.show_pledge_names}
+          gridColumns={draft.grid_columns}
+          gridRows={draft.grid_rows}
+          pageIntervalSeconds={draft.page_interval_seconds}
+          spotlightSeconds={draft.spotlight_seconds}
+          kioskResetSeconds={draft.kiosk_reset_seconds}
+          setFloatingSignatures={bindDirtyField('floating_signatures')}
+          setShowShowcaseHeader={bindDirtyField('show_showcase_header')}
+          setShowPledgeNames={bindDirtyField('show_pledge_names')}
+          setGridColumns={bindDirtyField('grid_columns')}
+          setGridRows={bindDirtyField('grid_rows')}
+          setPageIntervalSeconds={bindDirtyField('page_interval_seconds')}
+          setSpotlightSeconds={bindDirtyField('spotlight_seconds')}
+          setKioskResetSeconds={bindDirtyField('kiosk_reset_seconds')}
         />
       </M3Card>
 
@@ -256,10 +177,10 @@ export function SettingsTab() {
           </Text>
         </View>
         <SessionSafetySection
-          kioskConfig={draftKioskConfig}
-          setKioskConfig={withDirty(setDraftKioskConfig)}
-          requireModeration={draftRequireModeration}
-          setRequireModeration={withDirty(setDraftRequireModeration)}
+          kioskConfig={draft.kiosk_config}
+          setKioskConfig={bindDirtyField('kiosk_config')}
+          requireModeration={draft.require_moderation}
+          setRequireModeration={bindDirtyField('require_moderation')}
           customAttractText={true}
         />
       </M3Card>
@@ -273,8 +194,8 @@ export function SettingsTab() {
           </Text>
         </View>
         <SessionEngagementSection
-          engagementConfig={draftEngagementConfig}
-          setEngagementConfig={withDirty(setDraftEngagementConfig)}
+          engagementConfig={draft.engagement_config}
+          setEngagementConfig={bindDirtyField('engagement_config')}
           showLayout={true}
         />
       </M3Card>
@@ -284,7 +205,7 @@ export function SettingsTab() {
         <Text style={[styles.sectionTitle, { color: palette.onSurface, fontFamily: FONTS.brandBold }]}>
           Intake Form Fields
         </Text>
-        <SessionIntakeSection fields={draftFields} onChange={updateFieldConfig} compact={false} />
+        <SessionIntakeSection fields={draft.fields_config} onChange={updateFieldConfig} compact={false} />
       </M3Card>
 
       {/* Card 6: Session status */}

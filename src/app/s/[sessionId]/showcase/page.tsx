@@ -24,9 +24,9 @@ import { AnimatedSignature } from '@/components/AnimatedSignature';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ShowcaseBackgroundLayer } from '@/components/ShowcaseBackgroundLayer';
 import { computeGoalProgress } from '@/lib/engagement';
-import { getWallStyle, getWallStyleAnimation, type WallOverlayEffect } from '@/lib/wall-styles';
+import { getWallStyle, getWallStyleAnimation, getWallStyleCardPresentation, type WallOverlayEffect } from '@/lib/wall-styles';
 import { useWallScreen } from '@/lib/live-session/react';
-import { wallCollagePage } from '@/lib/live-session/wall';
+import { wallCollagePage, isSpotlightBlocking } from '@/lib/live-session/wall';
 import { computeWallGridGeometry } from '@/lib/wall-layout';
 import type { PledgePublic } from '@/lib/types';
 import { buildPublicUrl } from '@/lib/url';
@@ -84,10 +84,13 @@ export default function ShowcaseWallPage() {
   const sessionId = params.sessionId;
   const reduceMotion = useReducedMotion();
   const {
-    theme: mode, session, pledges, loading, notFound, connectionStatus, activeSpotlight,
-    spotlightReady, landingId, highlightedId, page: currentPage, paused: isPaused,
-    celebration, tickerIndex, actions,
+    theme: mode, session, pledges, loading, notFound, connectionStatus, spotlight,
+    page: currentPage, paused: isPaused, celebration, tickerIndex, actions,
   } = useWallScreen(sessionId);
+  const activeSpotlight = spotlight.status === 'spotlight' ? spotlight.pledge : null;
+  const spotlightReady = spotlight.status === 'spotlight' && spotlight.ready;
+  const landingId = spotlight.status === 'landing' ? spotlight.pledgeId : null;
+  const highlightedId = spotlight.status === 'highlight' ? spotlight.pledgeId : null;
   const { setPage: setCurrentPage, setPaused, finishSpotlight, finishLanding } = actions;
   const [showQrBadge, setShowQrBadge] = useState(false);
   const [kioskQrUrl, setKioskQrUrl] = useState('');
@@ -132,7 +135,7 @@ export default function ShowcaseWallPage() {
   const { cols, rows, pledgeCount } = grid;
   const perPage = cols * rows;
   const spotlightSeconds = session?.spotlight_seconds ?? 5;
-  const spotlightInProgress = Boolean(activeSpotlight || landingId);
+  const spotlightInProgress = isSpotlightBlocking(spotlight);
 
   useLayoutEffect(() => {
     if (!activeSpotlight || !spotlightReady) return;
@@ -357,9 +360,12 @@ export default function ShowcaseWallPage() {
                 const isNew = pledge.id === highlightedId;
                 const isLandingOrSpotlit =
                   activeSpotlight?.id === pledge.id || landing?.pledge.id === pledge.id;
+                const cardStyle = styleSpec
+                  ? getWallStyleCardPresentation(styleSpec, pledge.id, isNew)
+                  : null;
                 const displayName = showPledgeNames && pledge.name;
                 const placement = isCollageLayout ? collagePlacements[idx] : null;
-                const baseTilt = placement || !styleSpec ? 0 : styleSpec.tilt(pledge.id);
+                const baseTilt = placement ? 0 : cardStyle?.tilt ?? 0;
                 const cardEnterAnim = styleAnim.cardEnter(idx, baseTilt);
                 const { transition: cardHighlightTransition, ...cardHighlightTarget } =
                   styleAnim.cardHighlight(baseTilt);
@@ -425,11 +431,11 @@ export default function ShowcaseWallPage() {
                       transition={cardTransition}
                       style={{
                         ...(styleSpec && {
-                          background: styleSpec.cardBackground(pledge.id),
+                          background: cardStyle?.background,
                           transformOrigin: styleAnim.transformOrigin,
-                          filter: isNew ? styleSpec.highlightFilter : styleSpec.cardFilter,
-                          '--md-sys-color-on-surface': styleSpec.nameColor,
-                          '--md-sys-color-on-surface-variant': styleSpec.subTextColor,
+                          filter: cardStyle?.filter,
+                          '--md-sys-color-on-surface': cardStyle?.nameColor,
+                          '--md-sys-color-on-surface-variant': cardStyle?.subTextColor,
                           ...(reduceMotion && !placement ? { rotate: `${baseTilt}deg` } : {}),
                         }),
                       } as React.CSSProperties}
@@ -449,7 +455,7 @@ export default function ShowcaseWallPage() {
                       {styleSpec && isNew && <WallOverlayLayer effect={styleAnim.overlayEffect} />}
                       <div
                         data-signature-id={pledge.id}
-                        style={styleSpec ? { padding: styleSpec.sigPadding } : undefined}
+                        style={cardStyle ? { padding: cardStyle.sigPadding } : undefined}
                         className={[
                           'flex min-h-0 flex-1 items-center justify-center overflow-hidden',
                           !styleSpec && 'p-2',
@@ -460,7 +466,7 @@ export default function ShowcaseWallPage() {
                           strokeData={pledge.signature_strokes}
                           inkColor={
                             styleSpec
-                              ? styleSpec.inkColor
+                              ? cardStyle?.inkColor
                               : floatingSignatures
                                 ? 'var(--md-sys-color-on-surface)'
                                 : '#111827'
@@ -474,7 +480,7 @@ export default function ShowcaseWallPage() {
 
                       {(displayName || pledge.organization) && (
                         <div
-                          style={styleSpec ? { padding: styleSpec.labelPadding } : undefined}
+                          style={cardStyle ? { padding: cardStyle.labelPadding } : undefined}
                           className={
                             styleSpec
                               ? 'shrink-0 text-center [&>div]:text-[length:min(10cqh,1rem)]! [&>div]:leading-tight'

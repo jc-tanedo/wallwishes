@@ -19,6 +19,7 @@ import {
   SESSION_SEED_COLOR,
   kioskConfigSchema,
   type KioskConfig,
+  type SessionSettingsDraft,
 } from './session-config';
 
 export {
@@ -134,6 +135,29 @@ export interface SessionAdmin {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+}
+
+export function sessionToSettingsDraft(s: SessionAdmin): SessionSettingsDraft {
+  return {
+    title: s.title,
+    subtitle: s.subtitle,
+    pledge_statement: s.pledge_statement,
+    logo_data_url: s.logo_data_url,
+    seed_color: s.seed_color,
+    default_theme: s.default_theme,
+    kiosk_reset_seconds: s.kiosk_reset_seconds,
+    grid_columns: s.grid_columns,
+    grid_rows: s.grid_rows,
+    page_interval_seconds: s.page_interval_seconds,
+    spotlight_seconds: s.spotlight_seconds,
+    floating_signatures: s.floating_signatures,
+    show_showcase_header: s.show_showcase_header,
+    show_pledge_names: s.show_pledge_names,
+    require_moderation: s.require_moderation,
+    kiosk_config: s.kiosk_config ?? DEFAULT_KIOSK_CONFIG,
+    engagement_config: s.engagement_config ?? DEFAULT_ENGAGEMENT_CONFIG,
+    fields_config: normalizeFieldsConfig(s.fields_config),
+  };
 }
 
 export interface SessionPublic extends Omit<SessionAdmin, 'kiosk_config'> {

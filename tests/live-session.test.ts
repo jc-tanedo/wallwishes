@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createWallController } from '@/lib/live-session/wall';
+import { createWallController, isSpotlightBlocking, type SpotlightState } from '@/lib/live-session/wall';
 import { createKioskController } from '@/lib/live-session/kiosk';
 import { createMemoryQueueStorage } from '@/lib/offline-queue';
 import { toPublicSession, createSessionSchema, type PledgePublic, type SSEEventPayload } from '@/lib/types';
@@ -9,6 +9,9 @@ const session = toPublicSession({
   ...createSessionSchema.parse({ title: 'Town hall', engagement_config: { goal_enabled: true, goal_target: 8 } }),
   id: 'townhall', created_at: '', updated_at: '', archived_at: null, showcase_background: null,
 });
+function spotlightPledgeId(spotlight: SpotlightState) {
+  return spotlight.status === 'spotlight' ? spotlight.pledge.id : undefined;
+}
 const pledge = (id: string, seq: string): PledgePublic => ({
   id, seq, session_id: session.id, name: id, organization: null, message: null,
   signature_svg: '', signature_strokes: { width: 1, height: 1, viewBox: '0 0 1 1', paths: [] },
@@ -59,6 +62,89 @@ function fixture() {
   };
 }
 
+test('Wall models spotlight, landing, highlight, and idle as exclusive transitions', async (t) => {
+  const { ports, emit, advance } = fixture();
+  const wall = createWallController(session.id, ports);
+  t.after(wall.start());
+  await wall.actions.resync();
+  const first = pledge('First', '1');
+  emit({ type: 'pledge:created', pledge: first });
+  assert.deepEqual(wall.getSnapshot().spotlight, { status: 'spotlight', pledge: first, ready: false });
+
+  advance(session.spotlight_seconds * 1000);
+  assert.deepEqual(wall.getSnapshot().spotlight, { status: 'spotlight', pledge: first, ready: true });
+  wall.actions.finishSpotlight(first.id, true);
+  assert.deepEqual(wall.getSnapshot().spotlight, { status: 'landing', pledgeId: first.id });
+  wall.actions.finishLanding(first.id);
+  assert.deepEqual(wall.getSnapshot().spotlight, { status: 'highlight', pledgeId: first.id });
+  advance(3500);
+  assert.deepEqual(wall.getSnapshot().spotlight, { status: 'idle' });
+});
+
+test('isSpotlightBlocking and finishSpotlight without landing preserve queue and auto-paging', async (t) => {
+  assert.equal(isSpotlightBlocking({ status: 'idle' }), false);
+  assert.equal(isSpotlightBlocking({ status: 'highlight', pledgeId: 'p1' }), false);
+  assert.equal(isSpotlightBlocking({ status: 'landing', pledgeId: 'p1' }), true);
+  assert.equal(isSpotlightBlocking({ status: 'spotlight', pledge: pledge('p1', '1'), ready: false }), true);
+
+  const initialPledges = Array.from({ length: 16 }, (_, i) => pledge(`Init-${i + 1}`, String(i + 1)));
+  const { ports, emit, advance } = fixture();
+  ports.transport.request = async (path) =>
+    Response.json(path.endsWith('/pledges') ? { pledges: initialPledges } : { session });
+  const wall = createWallController(session.id, ports);
+  t.after(wall.start());
+  await wall.actions.resync();
+
+  assert.equal(wall.getSnapshot().page, 0);
+  advance(session.page_interval_seconds * 1000);
+  assert.equal(wall.getSnapshot().page, 1);
+
+  const incomingA = pledge('IncomingA', '17');
+  const incomingB = pledge('IncomingB', '18');
+  emit({ type: 'pledge:created', pledge: incomingA });
+  emit({ type: 'pledge:created', pledge: incomingB });
+  assert.equal(wall.getSnapshot().spotlight.status, 'spotlight');
+  assert.equal(spotlightPledgeId(wall.getSnapshot().spotlight), incomingA.id);
+
+  // Auto-paging stays paused during spotlight and landing
+  const pageDuringSpotlight = wall.getSnapshot().page;
+  advance(session.page_interval_seconds * 1000);
+  assert.equal(wall.getSnapshot().page, pageDuringSpotlight);
+
+  wall.actions.finishSpotlight(incomingA.id, true);
+  assert.equal(wall.getSnapshot().spotlight.status, 'landing');
+  advance(session.page_interval_seconds * 1000);
+  assert.equal(wall.getSnapshot().page, pageDuringSpotlight);
+
+  wall.actions.finishLanding(incomingA.id);
+  assert.equal(spotlightPledgeId(wall.getSnapshot().spotlight), incomingB.id);
+
+  // finishSpotlight(..., false) skips landing and goes straight to highlight, allowing auto-paging to resume
+  wall.actions.finishSpotlight(incomingB.id, false);
+  assert.deepEqual(wall.getSnapshot().spotlight, { status: 'highlight', pledgeId: incomingB.id });
+  const pageAtHighlight = wall.getSnapshot().page;
+  advance(session.page_interval_seconds * 1000);
+  assert.equal(wall.getSnapshot().spotlight.status, 'idle');
+  assert.notEqual(wall.getSnapshot().page, pageAtHighlight);
+});
+
+test('Wall ignores a stale landing completion after its spotlight has changed', async (t) => {
+  const { ports, emit } = fixture();
+  const wall = createWallController(session.id, ports);
+  t.after(wall.start());
+  await wall.actions.resync();
+  const first = pledge('First', '1');
+  const second = pledge('Second', '2');
+  emit({ type: 'pledge:created', pledge: first });
+  emit({ type: 'pledge:created', pledge: second });
+  wall.actions.finishSpotlight(first.id, true);
+  wall.actions.finishLanding(first.id);
+  assert.equal(wall.getSnapshot().spotlight.status, 'spotlight');
+  wall.actions.finishLanding(first.id);
+  assert.equal(wall.getSnapshot().spotlight.status, 'spotlight');
+  assert.equal(spotlightPledgeId(wall.getSnapshot().spotlight), second.id);
+});
+
 test('Wall switches style live without interrupting the current spotlight', async (t) => {
   const { ports, emit } = fixture();
   const wall = createWallController(session.id, ports);
@@ -70,7 +156,8 @@ test('Wall switches style live without interrupting the current spotlight', asyn
       ...session, engagement_config: { ...session.engagement_config, wall_style },
     } });
     assert.equal(wall.getSnapshot().session?.engagement_config.wall_style, wall_style);
-    assert.equal(wall.getSnapshot().activeSpotlight?.id, 'First');
+    assert.equal(wall.getSnapshot().spotlight.status, 'spotlight');
+    assert.equal(spotlightPledgeId(wall.getSnapshot().spotlight), 'First');
   }
 });
 
@@ -83,11 +170,13 @@ test('Wall cancels a removed spotlight, preserves sequence order, and celebrates
   const second = pledge('Second', '10');
   emit({ type: 'pledge:created', pledge: second });
   emit({ type: 'pledge:created', pledge: first });
-  assert.equal(wall.getSnapshot().activeSpotlight?.id, second.id);
+  assert.equal(wall.getSnapshot().spotlight.status, 'spotlight');
+  assert.equal(spotlightPledgeId(wall.getSnapshot().spotlight), second.id);
   assert.equal(wall.getSnapshot().celebration?.count, 2);
   assert.deepEqual(wall.getSnapshot().pledges.map((item) => item.id), [first.id, second.id]);
   emit({ type: 'pledge:deleted', pledgeId: second.id });
-  assert.equal(wall.getSnapshot().activeSpotlight?.id, first.id);
+  assert.equal(wall.getSnapshot().spotlight.status, 'spotlight');
+  assert.equal(spotlightPledgeId(wall.getSnapshot().spotlight), first.id);
   advance(5500);
   assert.equal(wall.getSnapshot().celebration, null);
   emit({ type: 'pledge:updated', pledge: second });

@@ -3,6 +3,18 @@ import { isVisiblePledge, type PledgePublic, type SessionPublic, type ThemeMode 
 import { computeWallGridGeometry } from '../wall-layout';
 import { liveSession, responseData, screenState, sessionAppearance, type ConnectionStatus, type ScreenPorts } from './runtime';
 
+export type SpotlightState =
+  | { status: 'idle' }
+  | { status: 'spotlight'; pledge: PledgePublic; ready: boolean }
+  | { status: 'landing'; pledgeId: string }
+  | { status: 'highlight'; pledgeId: string };
+
+const IDLE_SPOTLIGHT: SpotlightState = { status: 'idle' };
+
+export function isSpotlightBlocking(spotlight: SpotlightState): boolean {
+  return spotlight.status === 'spotlight' || spotlight.status === 'landing';
+}
+
 export function comparePledgesByOrder(left: PledgePublic, right: PledgePublic) {
   const time = left.created_at.localeCompare(right.created_at);
   if (time || !left.seq || !right.seq) return time;
@@ -21,10 +33,7 @@ export function createWallController(id: string, ports: ScreenPorts) {
     page: 0,
     paused: false,
     tickerIndex: 0,
-    activeSpotlight: null as PledgePublic | null,
-    spotlightReady: false,
-    landingId: null as string | null,
-    highlightedId: null as string | null,
+    spotlight: IDLE_SPOTLIGHT,
     celebration: null as MilestoneEvent | null,
   }, ports.clock);
   const queue: string[] = [];
@@ -33,9 +42,9 @@ export function createWallController(id: string, ports: ScreenPorts) {
   let pageInterval = 0;
 
   function schedulePage() {
-    const { session, pledges, paused, activeSpotlight, landingId } = state.getSnapshot();
+    const { session, pledges, paused, spotlight } = state.getSnapshot();
     const { totalPages } = computeWallGridGeometry(pledges.length, session);
-    const interval = !paused && !activeSpotlight && !landingId && totalPages > 1
+    const interval = !paused && !isSpotlightBlocking(spotlight) && totalPages > 1
       ? (session?.page_interval_seconds ?? 10) * 1000 : 0;
     if (interval === pageInterval && state.hasTimer('page')) return;
     state.cancel('page');
@@ -65,16 +74,22 @@ export function createWallController(id: string, ports: ScreenPorts) {
   }
 
   function selectSpotlight() {
-    const { activeSpotlight, landingId, pledges, session } = state.getSnapshot();
-    if (activeSpotlight || landingId) return;
+    const { spotlight, pledges, session } = state.getSnapshot();
+    if (isSpotlightBlocking(spotlight)) return;
     while (queue.length) {
       const next = queue.shift();
       const index = pledges.findIndex((pledge) => pledge.id === next);
       if (index < 0) continue;
       const { perPage } = computeWallGridGeometry(pledges.length, session);
       state.cancel('highlight');
-      state.set({ activeSpotlight: pledges[index], spotlightReady: false, highlightedId: null, page: Math.floor(index / perPage) });
-      state.timer('spotlight', (session?.spotlight_seconds ?? 5) * 1000, () => state.set({ spotlightReady: true }));
+      const selected = pledges[index];
+      state.set({ spotlight: { status: 'spotlight', pledge: selected, ready: false }, page: Math.floor(index / perPage) });
+      state.timer('spotlight', (session?.spotlight_seconds ?? 5) * 1000, () => {
+        const current = state.getSnapshot().spotlight;
+        if (current.status === 'spotlight' && current.pledge.id === selected.id) {
+          state.set({ spotlight: { ...current, ready: true } });
+        }
+      });
       break;
     }
     schedulePage();
@@ -84,16 +99,21 @@ export function createWallController(id: string, ports: ScreenPorts) {
     const previous = state.getSnapshot();
     pledges = pledges.filter(isVisiblePledge).sort(comparePledgesByOrder);
     const ids = new Set(pledges.map((pledge) => pledge.id));
-    const activeSpotlight = previous.activeSpotlight && ids.has(previous.activeSpotlight.id) ? previous.activeSpotlight : null;
-    const landingId = previous.landingId && ids.has(previous.landingId) ? previous.landingId : null;
-    if (!activeSpotlight) state.cancel('spotlight');
+    const priorSpotlight = previous.spotlight;
+    const spotlight = priorSpotlight.status === 'spotlight' && !ids.has(priorSpotlight.pledge.id)
+      ? IDLE_SPOTLIGHT
+      : priorSpotlight.status === 'landing' && !ids.has(priorSpotlight.pledgeId)
+        ? IDLE_SPOTLIGHT
+        : priorSpotlight;
+    if (spotlight.status !== 'spotlight') state.cancel('spotlight');
     for (let index = queue.length - 1; index >= 0; index--) {
       if (!ids.has(queue[index])) queue.splice(index, 1);
     }
     const grid = computeWallGridGeometry(pledges.length, session);
-    const activeIndex = activeSpotlight ? pledges.findIndex((pledge) => pledge.id === activeSpotlight.id) : -1;
-    const page = landingId ? previous.page : activeIndex >= 0 ? Math.floor(activeIndex / grid.perPage) : Math.min(previous.page, grid.totalPages - 1);
-    state.set({ session, pledges, page, activeSpotlight, landingId, spotlightReady: Boolean(activeSpotlight && previous.spotlightReady) });
+    const activePledge = spotlight.status === 'spotlight' ? spotlight.pledge : null;
+    const activeIndex = activePledge ? pledges.findIndex((pledge) => pledge.id === activePledge.id) : -1;
+    const page = spotlight.status === 'landing' ? previous.page : activeIndex >= 0 ? Math.floor(activeIndex / grid.perPage) : Math.min(previous.page, grid.totalPages - 1);
+    state.set({ session, pledges, page, spotlight });
     if (session) {
       const config = session.engagement_config;
       const thresholds = computeMilestoneThresholds(config.goal_target);
@@ -167,8 +187,11 @@ export function createWallController(id: string, ports: ScreenPorts) {
   });
 
   function highlight(id: string) {
-    state.set({ highlightedId: id });
-    state.timer('highlight', 3500, () => state.set({ highlightedId: null }));
+    state.set({ spotlight: { status: 'highlight', pledgeId: id } });
+    state.timer('highlight', 3500, () => {
+      const current = state.getSnapshot().spotlight;
+      if (current.status === 'highlight' && current.pledgeId === id) state.set({ spotlight: IDLE_SPOTLIGHT });
+    });
   }
   const actions = {
     resync: sync.resync,
@@ -192,15 +215,16 @@ export function createWallController(id: string, ports: ScreenPorts) {
       scheduleTicker();
     },
     finishSpotlight(id: string, animate: boolean) {
-      if (state.getSnapshot().activeSpotlight?.id !== id) return;
+      const current = state.getSnapshot().spotlight;
+      if (current.status !== 'spotlight' || current.pledge.id !== id) return;
       state.cancel('spotlight');
-      state.set({ activeSpotlight: null, spotlightReady: false, landingId: animate ? id : null });
-      if (!animate) highlight(id);
+      if (animate) state.set({ spotlight: { status: 'landing', pledgeId: id } });
+      else highlight(id);
       selectSpotlight();
     },
     finishLanding(id: string) {
-      if (state.getSnapshot().landingId !== id) return;
-      state.set({ landingId: null });
+      const current = state.getSnapshot().spotlight;
+      if (current.status !== 'landing' || current.pledgeId !== id) return;
       highlight(id);
       selectSpotlight();
     },

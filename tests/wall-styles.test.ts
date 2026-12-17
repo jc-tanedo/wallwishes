@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { WALL_STYLES } from '@/lib/engagement';
-import { getWallStyle, getWallStyleAnimation } from '@/lib/wall-styles';
+import { getWallStyle, getWallStyleAnimation, getWallStyleCardPresentation } from '@/lib/wall-styles';
 
 function hexLuminance(hex: string): number {
   const clean = hex.replace('#', '');
@@ -34,6 +34,53 @@ describe('Wall style registry, SVG safety, and animations', () => {
       assert.ok(spec.boardSubTextColor.startsWith('#'));
       assert.ok(spec.poster.maxCardWidth > 0);
     }
+  });
+
+  it('composes shared card presentation while preserving style-specific values', () => {
+    const corkboard = getWallStyle('corkboard')!;
+    assert.deepEqual(getWallStyleCardPresentation(corkboard, 'pledge-1', false), {
+      background: corkboard.cardBackground('pledge-1'),
+      tilt: corkboard.tilt('pledge-1'),
+      inkColor: corkboard.inkColor,
+      nameColor: corkboard.nameColor,
+      subTextColor: corkboard.subTextColor,
+      filter: corkboard.cardFilter,
+      sigPadding: corkboard.sigPadding,
+      labelPadding: corkboard.labelPadding,
+    });
+    const highlighted = getWallStyleCardPresentation(corkboard, 'pledge-1', true);
+    assert.equal(highlighted.filter, corkboard.highlightFilter);
+    assert.notEqual(highlighted.filter, corkboard.cardFilter);
+    const gala = getWallStyleCardPresentation(getWallStyle('gala')!, 'pledge-1', false);
+    assert.notEqual(gala.inkColor, corkboard.inkColor);
+    assert.notEqual(gala.background, corkboard.cardBackground('pledge-1'));
+  });
+
+  it('defers and memoizes card background generation until background is read', () => {
+    const corkboard = getWallStyle('corkboard')!;
+    let backgroundCalls = 0;
+    const spiedSpec = {
+      ...corkboard,
+      cardBackground(pledgeId: string) {
+        backgroundCalls += 1;
+        return corkboard.cardBackground(pledgeId);
+      },
+    };
+    const presentation = getWallStyleCardPresentation(spiedSpec, 'pledge-1', false);
+    void presentation.tilt;
+    void presentation.inkColor;
+    void presentation.nameColor;
+    void presentation.subTextColor;
+    void presentation.filter;
+    void presentation.sigPadding;
+    void presentation.labelPadding;
+    assert.equal(backgroundCalls, 0);
+
+    const first = presentation.background;
+    assert.equal(backgroundCalls, 1);
+    const second = presentation.background;
+    assert.equal(second, first);
+    assert.equal(backgroundCalls, 1);
   });
 
   it('produces valid board and card SVGs without XSS interpolation or duplicate defs IDs', () => {

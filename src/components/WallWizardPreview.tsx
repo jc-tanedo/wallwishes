@@ -6,7 +6,7 @@ import { Clock, Lock, Monitor, PenLine, RotateCcw, ShieldCheck, Smartphone, Spar
 import { motion, useReducedMotion } from 'motion/react';
 import { DEFAULT_KIOSK_CONFIG, DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
 import { FIELDS_CONFIG_KEYS, getWallStyleOption } from '@/lib/types';
-import { getWallStyle, getWallStyleAnimation } from '@/lib/wall-styles';
+import { getWallStyle, getWallStyleAnimation, getWallStyleCardPresentation } from '@/lib/wall-styles';
 import {
   resolveEffectivePreviewMode,
   type WallWizardDraft,
@@ -241,11 +241,10 @@ export function WallWizardPreview({
 
             <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
               {SAMPLE_PLEDGES.map((sample) => {
-                const baseTilt = isCollage
-                  ? sample.tilt
-                  : styleSpec
-                    ? styleSpec.tilt(sample.id)
-                    : 0;
+                const cardStyle = styleSpec
+                  ? getWallStyleCardPresentation(styleSpec, sample.id, Boolean(sample.isNewest))
+                  : null;
+                const baseTilt = isCollage ? sample.tilt : cardStyle?.tilt ?? 0;
                 const { transition: highlightTransition, ...highlightTarget } =
                   styleAnim.cardHighlight(baseTilt);
                 const animateNewest = Boolean(sample.isNewest && !reduceMotion);
@@ -269,8 +268,8 @@ export function WallWizardPreview({
                     }
                     transition={animateNewest ? highlightTransition : { duration: 0.25 }}
                     style={{
-                      background: styleSpec
-                        ? styleSpec.cardBackground(sample.id)
+                      background: cardStyle
+                        ? cardStyle.background
                         : !draft.floating_signatures
                           ? scheme['surface-container-lowest']
                           : undefined,
@@ -281,11 +280,7 @@ export function WallWizardPreview({
                             : scheme['outline-variant']
                           : undefined,
                       transformOrigin: styleAnim.transformOrigin,
-                      filter: styleSpec
-                        ? sample.isNewest
-                          ? styleSpec.highlightFilter
-                          : styleSpec.cardFilter
-                        : undefined,
+                      filter: cardStyle?.filter,
                     }}
                     className={[
                       'relative flex min-h-0 flex-col justify-between overflow-hidden',
@@ -330,8 +325,8 @@ export function WallWizardPreview({
                         <path
                           d={sample.path}
                           stroke={
-                            styleSpec
-                              ? styleSpec.inkColor
+                            cardStyle
+                              ? cardStyle.inkColor
                               : draft.floating_signatures
                                 ? scheme['on-surface']
                                 : '#111827'
@@ -347,7 +342,7 @@ export function WallWizardPreview({
                         {showNameOnWall && (
                           <div
                             style={{
-                              color: styleSpec ? styleSpec.nameColor : scheme['on-surface'],
+                              color: cardStyle ? cardStyle.nameColor : scheme['on-surface'],
                             }}
                             className="truncate font-brand text-[9px] font-bold uppercase tracking-wide"
                           >
@@ -357,8 +352,8 @@ export function WallWizardPreview({
                         {draft.fields_config.organization.enabled && (
                           <div
                             style={{
-                              color: styleSpec
-                                ? styleSpec.subTextColor
+                              color: cardStyle
+                                ? cardStyle.subTextColor
                                 : scheme['on-surface-variant'],
                             }}
                             className="truncate text-[8px]"

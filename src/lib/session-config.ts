@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { DEFAULT_ENGAGEMENT_CONFIG } from './engagement';
+import { DEFAULT_ENGAGEMENT_CONFIG, engagementConfigSchema } from './engagement';
 
 export const SESSION_NUMBER_SETTINGS = {
   kiosk_reset_seconds: { min: 2, max: 60, default: 5 },
@@ -15,6 +15,57 @@ export const DEFAULT_PLEDGE_STATEMENT = 'Every pledge leaves a lasting mark. Sig
 
 function isSettingsObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export type SessionSettingsDraft = Pick<import('./types').SessionAdmin,
+  | 'title' | 'subtitle' | 'pledge_statement' | 'logo_data_url' | 'seed_color' | 'default_theme'
+  | 'kiosk_reset_seconds' | 'grid_columns' | 'grid_rows' | 'page_interval_seconds'
+  | 'spotlight_seconds' | 'floating_signatures' | 'show_showcase_header' | 'show_pledge_names'
+  | 'require_moderation' | 'kiosk_config' | 'engagement_config' | 'fields_config'
+>;
+
+export type SessionSettingsPreparation =
+  | { status: 'invalid'; message: string }
+  | { status: 'unchanged' }
+  | { status: 'ready'; patch: Record<string, unknown> };
+
+export function prepareSessionSettings(
+  original: object,
+  draft: SessionSettingsDraft
+): SessionSettingsPreparation {
+  const title = draft.title.trim();
+  if (!title) return { status: 'invalid', message: 'Event title is required' };
+
+  const kiosk = kioskConfigSchema.safeParse(draft.kiosk_config);
+  if (!kiosk.success) {
+    return { status: 'invalid', message: kiosk.error.issues[0]?.message || 'Invalid kiosk safety configuration' };
+  }
+  const engagement = engagementConfigSchema.safeParse(draft.engagement_config);
+  if (!engagement.success) {
+    return { status: 'invalid', message: engagement.error.issues[0]?.message || 'Invalid engagement configuration' };
+  }
+
+  const patch = dirtySessionSettings(original, {
+    title,
+    subtitle: draft.subtitle.trim(),
+    pledge_statement: draft.pledge_statement.trim(),
+    logo_data_url: draft.logo_data_url,
+    seed_color: draft.seed_color,
+    default_theme: draft.default_theme,
+    kiosk_reset_seconds: draft.kiosk_reset_seconds,
+    grid_columns: draft.grid_columns,
+    grid_rows: draft.grid_rows,
+    page_interval_seconds: draft.page_interval_seconds,
+    spotlight_seconds: draft.spotlight_seconds,
+    floating_signatures: draft.floating_signatures,
+    show_showcase_header: draft.show_showcase_header,
+    show_pledge_names: draft.show_pledge_names,
+    require_moderation: draft.require_moderation,
+    kiosk_config: kiosk.data,
+    engagement_config: engagement.data,
+    fields_config: draft.fields_config,
+  });
+  return Object.keys(patch).length ? { status: 'ready', patch } : { status: 'unchanged' };
 }
 
 export function dirtySessionSettings(

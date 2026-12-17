@@ -10,7 +10,7 @@ import { buildStandaloneSignatureSvg } from './signature';
 import { escapeXml, fitSignatureSvg, truncateText } from './signature-vector';
 import { countSessionPledges, isVisiblePledge, type PledgeRecord, type SessionAdmin, type SessionPublic, type ThemeMode } from './types';
 import { computeCollagePlacements } from './engagement';
-import { getWallStyle } from './wall-styles';
+import { getWallStyle, getWallStyleCardPresentation } from './wall-styles';
 import { computeWallGridGeometry } from './wall-layout';
 
 function resolveFontFiles(): string[] {
@@ -326,9 +326,9 @@ export function generateWallPosterSvg(
   const headerBg = theme === 'dark' ? scheme['primary-container'] : scheme['primary'];
   const headerBgEnd = theme === 'dark' ? scheme['secondary-container'] : scheme['secondary'];
   const headerText = theme === 'dark' ? scheme['on-primary-container'] : scheme['on-primary'];
-  const inkColor = styleSpec ? styleSpec.inkColor : scheme['on-surface'];
-  const nameColor = styleSpec ? styleSpec.nameColor : inkColor;
-  const subTextColor = styleSpec ? styleSpec.subTextColor : scheme['on-surface-variant'];
+  const inkColor = scheme['on-surface'];
+  const nameColor = inkColor;
+  const subTextColor = scheme['on-surface-variant'];
   const footerColor = styleSpec ? styleSpec.footerColor : scheme['on-surface-variant'];
   const emptyTextColor = styleSpec ? styleSpec.boardSubTextColor : scheme['on-surface-variant'];
   const borderColor = scheme['outline-variant'];
@@ -447,18 +447,21 @@ export function generateWallPosterSvg(
       const displayName = session.show_pledge_names && pledge.name ? pledge.name.toUpperCase() : '';
       const displayOrg = pledge.organization ?? '';
       const hasLabel = Boolean(displayName || displayOrg);
+      const cardStyle = styleSpec
+        ? getWallStyleCardPresentation(styleSpec, pledge.id, false)
+        : null;
 
       let sigBoxX = cellX + 12;
       let sigBoxY = cellY + 12;
       let sigBoxW = cellWidth - 24;
       let sigBoxH = hasLabel ? (displayName && displayOrg ? 168 : 192) : cellHeight - 24;
-      let sigInk = inkColor;
+      let sigInk = cardStyle?.inkColor ?? inkColor;
 
       if (styleSpec) {
         const cardWidth = Math.min(cellWidth, styleSpec.poster.maxCardWidth);
         const cardX = cellX + (cellWidth - cardWidth) / 2;
         parts.push(
-          `<g transform="rotate(${placement ? 0 : styleSpec.tilt(pledge.id)} ${cellX + cellWidth / 2} ${cellY + cellHeight / 2})">`,
+          `<g transform="rotate(${placement ? 0 : cardStyle!.tilt} ${cellX + cellWidth / 2} ${cellY + cellHeight / 2})">`,
           `<g transform="translate(${cardX} ${cellY})">${styleSpec.cardSvg(pledge.id, idx, cardWidth, cellHeight)}</g>`
         );
         sigBoxX = cardX + styleSpec.poster.insetX;
@@ -496,16 +499,16 @@ export function generateWallPosterSvg(
       const orgLimit = styleSpec ? Math.floor(sigBoxW / 9) : 34;
       if (displayName && displayOrg) {
         parts.push(
-          `  <text x="${centerX.toFixed(1)}" y="${cellY + 212}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${nameColor}">${escapeXml(truncateText(displayName, nameLimit))}</text>`,
-          `  <text x="${centerX.toFixed(1)}" y="${cellY + 234}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="400" font-size="13.5" fill="${subTextColor}">${escapeXml(truncateText(displayOrg, orgLimit))}</text>`
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 212}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${cardStyle?.nameColor ?? nameColor}">${escapeXml(truncateText(displayName, nameLimit))}</text>`,
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 234}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="400" font-size="13.5" fill="${cardStyle?.subTextColor ?? subTextColor}">${escapeXml(truncateText(displayOrg, orgLimit))}</text>`
         );
       } else if (displayName) {
         parts.push(
-          `  <text x="${centerX.toFixed(1)}" y="${cellY + 220}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${nameColor}">${escapeXml(truncateText(displayName, nameLimit))}</text>`
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 220}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="16" letter-spacing="0.6" fill="${cardStyle?.nameColor ?? nameColor}">${escapeXml(truncateText(displayName, nameLimit))}</text>`
         );
       } else if (displayOrg) {
         parts.push(
-          `  <text x="${centerX.toFixed(1)}" y="${cellY + 220}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="500" font-size="14" fill="${subTextColor}">${escapeXml(truncateText(displayOrg, orgLimit))}</text>`
+          `  <text x="${centerX.toFixed(1)}" y="${cellY + 220}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="500" font-size="14" fill="${cardStyle?.subTextColor ?? subTextColor}">${escapeXml(truncateText(displayOrg, orgLimit))}</text>`
         );
       }
       if (styleSpec) parts.push('</g></g>');

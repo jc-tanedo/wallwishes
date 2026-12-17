@@ -627,6 +627,24 @@ const WALL_STYLE_SPECS: Record<ThemedWallStyle, WallStyleSpec> = {
   },
 };
 
+export function getWallStyleCardPresentation(
+  style: WallStyleSpec,
+  pledgeId: string,
+  highlighted: boolean
+) {
+  let background: string | undefined;
+  return {
+    get background() { return (background ??= style.cardBackground(pledgeId)); },
+    tilt: style.tilt(pledgeId),
+    inkColor: style.inkColor,
+    nameColor: style.nameColor,
+    subTextColor: style.subTextColor,
+    filter: highlighted ? style.highlightFilter : style.cardFilter,
+    sigPadding: style.sigPadding,
+    labelPadding: style.labelPadding,
+  };
+}
+
 export function getWallStyle(style: WallStyle | undefined | null): WallStyleSpec | null {
   if (!style || style === 'classic') return null;
   return WALL_STYLE_SPECS[style] ?? null;
