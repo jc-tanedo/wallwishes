@@ -216,22 +216,22 @@ function AdminDashboardInner() {
     async (pledge: PledgeRecord) => {
       try {
         await organizer.spotlight(pledge.id);
-        void show(`Spotlighted ${pledge.name || 'pledge'} on the big screen`);
+        void show(`Spotlighted ${pledge.name || (session?.submission_type === 'textarea' ? 'review' : 'pledge')} on the big screen`);
       } catch (error) {
         void show(error instanceof OrganizerRequestError ? error.message : 'Network error triggering spotlight');
       }
     },
-    [organizer, show]
+    [organizer, show, session?.submission_type]
   );
 
   const downloadSignature = useCallback(async (id: string) => {
     try {
-      const file = await organizer.signature(id);
+      const file = await (session?.submission_type === 'textarea' ? organizer.artwork(id) : organizer.signature(id));
       downloadAttachment(file);
     } catch (error) {
-      void show(error instanceof OrganizerRequestError ? error.message : 'Could not download the signature');
+      void show(error instanceof OrganizerRequestError ? error.message : `Could not download the ${session?.submission_type === 'textarea' ? 'review' : 'signature'} art`);
     }
-  }, [organizer, show]);
+  }, [organizer, show, session?.submission_type]);
 
   const handleConfirmDeletePledge = async () => {
     if (!deleteTarget) return;
@@ -415,7 +415,7 @@ function AdminDashboardInner() {
             <Tabs variant="primary">
               <Tab
                 value="pledges"
-                label={`Pledges (${pledges.length})`}
+                label={`${session.submission_type === 'textarea' ? 'Reviews' : 'Pledges'} (${pledges.length})`}
                 icon={<PenTool className="h-4 w-4" />}
                 iconPosition="start"
               />
@@ -448,12 +448,12 @@ function AdminDashboardInner() {
 
           {/* TAB 1: PLEDGES & MODERATION */}
           <AdminModerationTab pledges={pledges}
-            grid={session} requireModeration={session.require_moderation} handleToggleVisibility={handleToggleVisibility}
+            grid={session} submissionType={session.submission_type ?? 'illustration'} requireModeration={session.require_moderation} handleToggleVisibility={handleToggleVisibility}
             handleModerate={handleModerate} handleSpotlight={handleSpotlight}
             downloadSignature={downloadSignature} setDeleteTarget={setDeleteTarget} />
 
           {/* TAB 2: EXPORTS & WALL POSTER */}
-          <AdminExportsTab organizer={organizer} defaultTheme={session.default_theme} counts={countSessionPledges(pledges)} />
+          <AdminExportsTab organizer={organizer} defaultTheme={session.default_theme} submissionType={session.submission_type ?? 'illustration'} counts={countSessionPledges(pledges)} />
 
           {/* TAB 3: SAVE & SHARE SESSION */}
           <TabPanel value="share" className="pt-4">
@@ -480,7 +480,7 @@ function AdminDashboardInner() {
       <Dialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        title="Delete Pledge?"
+        title={session.submission_type === 'textarea' ? 'Delete Review?' : 'Delete Pledge?'}
         actions={
           <>
             <Button type="button" variant="text" onClick={() => setDeleteTarget(null)}>
@@ -493,8 +493,7 @@ function AdminDashboardInner() {
         }
       >
         <p className="text-sm">
-          Permanently remove <strong>{deleteTarget?.name || 'this pledge'}</strong> and its signature from this
-          pledge wall?
+          Permanently remove <strong>{deleteTarget?.name || (session.submission_type === 'textarea' ? 'this review' : 'this pledge')}</strong> and its submission from this wall?
         </p>
       </Dialog>
 
@@ -516,7 +515,7 @@ function AdminDashboardInner() {
       >
         <p className="text-sm">
           This permanently deletes <strong>{session.title}</strong> and all {pledges.length}{' '}
-          recorded pledges. Export a ZIP or Excel backup first if you want to keep the records.
+          recorded {session.submission_type === 'textarea' ? 'reviews' : 'pledges'}. Export a ZIP or Excel backup first if you want to keep the records.
         </p>
       </Dialog>
     </div>

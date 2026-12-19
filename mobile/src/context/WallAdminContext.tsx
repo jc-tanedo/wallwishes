@@ -467,19 +467,19 @@ export function WallAdminProvider({
     async (pledge: PledgeRecord) => {
       try {
         const client = await getClient();
-        const { blob, filename } = await client.signature(pledge.id);
+        const { blob, filename } = await (pledge.review_text ? client.artwork(pledge.id) : client.signature(pledge.id));
         const result = await saveAndShareFile({
           data: blob,
           filename,
           mimeType: 'image/svg+xml',
           UTI: 'public.svg-image',
-          dialogTitle: `${pledge.name || 'Signature'} SVG`,
+          dialogTitle: `${pledge.name || (pledge.review_text ? 'Review' : 'Signature')} SVG`,
         });
         if (!result.shared) {
           show(`Saved ${filename}`);
         }
       } catch (error) {
-        show(getErrorMessage(error, 'Could not download the signature'));
+        show(getErrorMessage(error, pledge.review_text ? 'Could not download the review' : 'Could not download the signature'));
       }
     },
     [getClient, show]

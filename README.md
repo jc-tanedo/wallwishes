@@ -227,7 +227,7 @@ TRAEFIK_CERTRESOLVER=letsencrypt \
 docker compose up -d --build
 ```
 
-The included [Dockerfile](Dockerfile) and [Compose example](docker-compose.example.yml) copy `.next/standalone`, `.next/static`, `public`, and `assets/fonts` (Roboto TTFs for server-side PNG/PDF generation) into a slim `node:22-slim` image.
+The included [Dockerfile](Dockerfile) and [Compose example](docker-compose.example.yml) copy `.next/standalone`, `.next/static`, `public`, and `assets/fonts` (Roboto and Noto fonts for server-side PNG/PDF generation) into a slim `node:22-slim` image.
 
 ---
 
@@ -428,7 +428,7 @@ NEXT_PUBLIC_BASE_PATH=/wallwishes npm run build
 ```
 
 ```text
-├── assets/fonts/              # Bundled Roboto Regular/Medium/Bold .ttf files for resvg PNG/PDF rendering
+├── assets/fonts/              # Bundled Roboto and Noto fonts for resvg PNG/PDF rendering
 ├── docs/media/                # README screenshots and animated GIFs
 ├── mobile/                    # Expo React Native Mobile Companion App (iOS & Android)
 ├── public/                    # Static public assets
@@ -461,7 +461,7 @@ NEXT_PUBLIC_BASE_PATH=/wallwishes npm run build
 - **Subpath-Safe URLs**: Client fetches, `EventSource` URLs, download links, and shareable QR links always pass through `withBasePath()` / `buildPublicUrl()` in [src/lib/url.ts](src/lib/url.ts) so deployments work identically at `/` or `/wallwishes`.
 - **Tailwind v4 + `m3-expressive-react` CSS Layering**: [src/app/globals.css](src/app/globals.css) declares `@layer theme, base, m3, components, utilities;` and imports `m3-expressive-react/styles.css` into `layer(m3)`. This prevents Tailwind preflight resets from breaking M3 components while allowing Tailwind utility classes (`rounded-[28px]`, flex/grid helpers) to compose cleanly.
 - **Black-on-White Vector Signatures**: [SignaturePad.tsx](src/components/SignaturePad.tsx) maps pointer/stylus coalesced events to an `800×320` coordinate space via `perfect-freehand`. On submit, [signature.ts](src/lib/signature.ts) validates every SVG path command against a strict numeric/command allowlist (`SAFE_SVG_PATH_REGEX`), computes a tightly fitted `viewBox`, and renders `#111827` ink on `#FFFFFF` white across UI cards and exports.
-- **Offline-Safe Raster Exports**: `@resvg/resvg-js` loads the bundled Roboto `.ttf` files from `assets/fonts/` (`loadSystemFonts: false` when bundled fonts are found), so 4K PNG posters, PDF pages, and embedded Excel signature PNGs render reliably inside minimal Linux/Docker containers with no system font dependencies.
+- **Offline-Safe Raster Exports**: `@resvg/resvg-js` uses bundled Roboto fonts and loads [Noto Sans CJK SC](https://github.com/notofonts/noto-cjk/tree/main/Sans/OTF/SimplifiedChinese), [Noto Sans Arabic](https://github.com/google/fonts/tree/main/ofl/notosansarabic), and [Noto Emoji](https://github.com/google/fonts/tree/main/ofl/notoemoji) when the text needs them. Keep the fonts and their license files in `assets/fonts/` for offline PNG, PDF, and Excel rendering. System fonts are disabled when bundled fonts are available.
 - **Capability Token Auth**: Session creation returns a random 32-char hex `adminToken` once and stores only `sha256(adminToken)` in PostgreSQL. Admin endpoints accept `x-admin-token` headers (or `?token=` for direct browser downloads) and verify via `crypto.timingSafeEqual`.
 - **Mobile Companion Auth & Admin SSE**: `POST /api/dashboard/auth` with `client: "mobile"` issues a Bearer token (lifetime set by `WALLWISHES_MOBILE_SESSION_SECONDS`) accepted via `Authorization: Bearer <token>` on dashboard routes, and `GET /api/sessions/[id]/events?scope=admin` accepts header authentication (`x-admin-token` or super-admin `Authorization: Bearer`) alongside web stream cookies.
 

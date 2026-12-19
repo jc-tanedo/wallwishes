@@ -109,15 +109,15 @@ describe('Backup pledge limit and batched DB import', () => {
     await insertPledgesBatch(fakeDb, 'sess1234', fivePledges, 2);
 
     assert.equal(calls.length, 3);
-    assert.equal(calls[0].params?.length, 24);
-    assert.equal(calls[1].params?.length, 24);
-    assert.equal(calls[2].params?.length, 12);
+    assert.equal(calls[0].params?.length, 28);
+    assert.equal(calls[1].params?.length, 28);
+    assert.equal(calls[2].params?.length, 14);
 
     for (const call of calls) {
       assert.match(call.sql, /^INSERT INTO pledges\b/);
     }
 
-    // Check first row params: [id, session_id, name, org, email, phone, msg, svg, strokesJson, is_hidden, created_at]
+    // Check first row params: [id, session_id, name, org, email, phone, msg, review, rating, svg, strokesJson, is_hidden, created_at, status]
     const firstRow = calls[0].params!;
     assert.equal(firstRow[1], 'sess1234');
     assert.equal(firstRow[2], 'Guest 0');
@@ -125,23 +125,25 @@ describe('Backup pledge limit and batched DB import', () => {
     assert.equal(firstRow[4], 'guest0@example.com');
     assert.equal(firstRow[5], null);
     assert.equal(firstRow[6], 'Note 0');
-    assert.match(String(firstRow[7]), /<svg /);
-    assert.doesNotThrow(() => JSON.parse(String(firstRow[8])));
-    assert.equal(firstRow[9], 0);
-    assert.equal(firstRow[10], '2026-12-05T10:00:00.000Z');
-    assert.equal(firstRow[11], 'approved');
+    assert.equal(firstRow[7], null);
+    assert.equal(firstRow[8], null);
+    assert.match(String(firstRow[9]), /<svg /);
+    assert.doesNotThrow(() => JSON.parse(String(firstRow[10])));
+    assert.equal(firstRow[11], 0);
+    assert.equal(firstRow[12], '2026-12-05T10:00:00.000Z');
+    assert.equal(firstRow[13], 'approved');
 
     // Second row (index 1) has is_hidden=true -> 1
-    assert.equal(firstRow[14], 'Guest 1');
-    assert.equal(firstRow[21], 1);
-    assert.equal(firstRow[22], '2026-12-05T10:01:00.000Z');
-    assert.equal(firstRow[23], 'approved');
+    assert.equal(firstRow[16], 'Guest 1');
+    assert.equal(firstRow[25], 1);
+    assert.equal(firstRow[26], '2026-12-05T10:01:00.000Z');
+    assert.equal(firstRow[27], 'approved');
 
     // Third batch contains fifth pledge (index 4)
     const lastRow = calls[2].params!;
     assert.equal(lastRow[2], 'Guest 4');
-    assert.equal(lastRow[10], '2026-12-05T10:04:00.000Z');
-    assert.equal(lastRow[11], 'approved');
+    assert.equal(lastRow[12], '2026-12-05T10:04:00.000Z');
+    assert.equal(lastRow[13], 'approved');
   });
 
   it('insertPledgesBatch throws before executing SQL when signature paths are invalid', async () => {

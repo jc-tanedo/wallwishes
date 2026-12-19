@@ -5,6 +5,7 @@ import { Button, ButtonGroup, Chip, Slider, Switch, TextField } from 'm3-express
 import { ChevronRight, Sparkles } from 'lucide-react';
 import { FIELDS_CONFIG_KEYS, getWallStyleOption, type EngagementConfig, type FieldsConfig, type KioskConfig } from '@/lib/types';
 import { DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
+import { DEFAULT_REVIEW_PROMPT, DEFAULT_REVIEW_TITLE, type SubmissionType } from '@/lib/review';
 import { WallStyleGalleryDialog, WallStyleThumbnail } from '@/components/WallStyleGalleryDialog';
 
 export function SessionSafetyFields({ kioskConfig, setKioskConfig, requireModeration, setRequireModeration, customAttractText = false }: {
@@ -201,8 +202,9 @@ export function WallStyleSelector({ engagementConfig, setEngagementConfig, size 
   );
 }
 
-export function SessionEngagementFields({ engagementConfig, setEngagementConfig, showLayout = true }: {
+export function SessionEngagementFields({ engagementConfig, setEngagementConfig, showLayout = true, submissionType = 'illustration' }: {
   engagementConfig: EngagementConfig;
+  submissionType?: SubmissionType;
   setEngagementConfig: Dispatch<SetStateAction<EngagementConfig>>;
   showLayout?: boolean;
 }) {
@@ -214,7 +216,7 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
           <div>
             <div className="text-sm font-semibold">Showcase Wall Layout</div>
             <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-              Choose structured columns or an organic signing collage.
+              Choose structured columns or an organic wall collage.
             </p>
           </div>
           <ButtonGroup
@@ -252,7 +254,7 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
           <div>
             <div>Live Message Ticker</div>
             <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
-              Rotate written guest pledge notes along the bottom of Showcase.
+              Rotate optional guest-written notes along the bottom of Showcase.
             </p>
           </div>
           <Switch
@@ -323,7 +325,7 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
       <div className="flex flex-col gap-4 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
         <label className="flex items-center justify-between gap-4 text-sm font-semibold">
           <div>
-            <div>Pledge Goal Progress Bar</div>
+            <div>{submissionType === 'textarea' ? 'Review Goal Progress Bar' : 'Pledge Goal Progress Bar'}</div>
             <p className="mt-0.5 text-xs font-normal text-[var(--md-sys-color-on-surface-variant)]">
               Show live goal progress on Showcase and celebrate target milestones.
             </p>
@@ -343,7 +345,7 @@ export function SessionEngagementFields({ engagementConfig, setEngagementConfig,
                 variant="outlined"
                 style={{ minWidth: 0 }}
                 type="number"
-                label="Target Pledges"
+                label={`Target ${submissionType === 'textarea' ? 'Reviews' : 'Pledges'}`}
                 inputProps={{ min: 5, max: 100000 }}
                 value={String(engagementConfig.goal_target)}
                 onChange={(e) =>
@@ -408,15 +410,16 @@ const intakeFieldTitles = {
   message: 'Message Field',
 } as const;
 
-export function SessionIntakeFields({ fields, onChange, compact = false }: {
+export function SessionIntakeFields({ fields, onChange, compact = false, submissionType = 'illustration' }: {
   fields: FieldsConfig;
+  submissionType?: SubmissionType;
   onChange(key: keyof FieldsConfig, change: Partial<FieldsConfig[keyof FieldsConfig]>): void;
   compact?: boolean;
 }) {
   if (compact) return (
     <div className="flex flex-wrap gap-2">
       {FIELDS_CONFIG_KEYS.map((key) => (
-        <Chip key={key} type="button" variant="filter" label={intakeLabels[key]} selected={fields[key].enabled}
+        <Chip key={key} type="button" variant="filter" label={key === 'message' && submissionType === 'textarea' && fields.message.label === 'Personal Pledge Note' ? 'Extra Note' : intakeLabels[key]} selected={fields[key].enabled}
           onChange={() => onChange(key, { enabled: !fields[key].enabled })} />
       ))}
     </div>
@@ -466,13 +469,14 @@ export function SessionIntakeFields({ fields, onChange, compact = false }: {
   );
 }
 
-export function SessionBrandingFields({ title, subtitle, statement, setDraftTitle, setDraftSubtitle, setDraftStatement, optional = false }: {
+export function SessionBrandingFields({ title, subtitle, statement, setDraftTitle, setDraftSubtitle, setDraftStatement, submissionType = 'illustration', optional = false }: {
   title: string;
   subtitle: string;
   statement: string;
   setDraftTitle(value: string): void;
   setDraftSubtitle(value: string): void;
   setDraftStatement(value: string): void;
+  submissionType?: SubmissionType;
   optional?: boolean;
 }) {
   return (
@@ -484,7 +488,7 @@ export function SessionBrandingFields({ title, subtitle, statement, setDraftTitl
           style={{ minWidth: 0 }}
           label={optional ? 'Event Title (Optional)' : 'Event Title'}
           required={!optional}
-          placeholder={optional ? 'Community Pledge Wall' : undefined}
+          placeholder={optional ? submissionType === 'textarea' ? DEFAULT_REVIEW_TITLE : 'Community Pledge Wall' : undefined}
           value={title}
           onChange={(e) => setDraftTitle(e.target.value)}
         />
@@ -501,8 +505,8 @@ export function SessionBrandingFields({ title, subtitle, statement, setDraftTitl
       <TextField
         variant="outlined"
         style={{ minWidth: 0 }}
-        label={optional ? 'Pledge Statement (Optional)' : 'Pledge Statement'}
-        placeholder={optional ? DEFAULT_PLEDGE_STATEMENT : undefined}
+        label={optional ? submissionType === 'textarea' ? 'Review Prompt (Optional)' : 'Pledge Statement (Optional)' : submissionType === 'textarea' ? 'Review Prompt' : 'Pledge Statement'}
+        placeholder={optional ? submissionType === 'textarea' ? DEFAULT_REVIEW_PROMPT : DEFAULT_PLEDGE_STATEMENT : undefined}
         multiline
         rows={2}
         value={statement}

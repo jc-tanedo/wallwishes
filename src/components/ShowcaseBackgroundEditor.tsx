@@ -4,6 +4,7 @@ import { Button, Card } from 'm3-expressive-react';
 import { Save } from 'lucide-react';
 import { DEFAULT_SHOWCASE_BACKGROUND, type PledgeRecord, type SessionAdmin, SessionPublic, type ShowcaseBackground } from '@/lib/types';
 import { AnimatedSignature } from './AnimatedSignature';
+import { ReviewCard } from './ReviewReveal';
 import { LogoUploader } from './LogoUploader';
 import { ShowcaseBackgroundLayer } from './ShowcaseBackgroundLayer';
 
@@ -124,13 +125,11 @@ export function ShowcaseBackgroundEditor({
                   'flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden',
                   !session.floating_signatures && 'rounded-lg bg-white',
                 ].filter(Boolean).join(' ')}>
-                  <AnimatedSignature
-                    strokeData={pledge.signature_strokes}
-                    inkColor={session.floating_signatures ? 'var(--md-sys-color-on-surface)' : '#111827'}
-                    className="h-full w-full"
-                  />
+                  {session.submission_type === 'textarea'
+                    ? <ReviewCard compact text={pledge.review_text ?? ''} rating={pledge.rating} name={session.show_pledge_names ? pledge.name : null} organization={pledge.organization} className="text-xs shadow-none" />
+                    : <AnimatedSignature strokeData={pledge.signature_strokes} inkColor={session.floating_signatures ? 'var(--md-sys-color-on-surface)' : '#111827'} className="h-full w-full" />}
                 </div>
-                {session.show_pledge_names && pledge.name && <span className="w-full truncate text-center text-xs">{pledge.name}</span>}
+                {session.submission_type !== 'textarea' && session.show_pledge_names && pledge.name && <span className="w-full truncate text-center text-xs">{pledge.name}</span>}
               </div>
             ))}
           </div>

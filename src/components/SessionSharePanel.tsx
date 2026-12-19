@@ -64,7 +64,7 @@ export async function downloadSessionAccessCardPng(
   ctx.fillText(`Session ID: ${session.id}   •   Save this card to resume anytime`, 52, 114);
 
   const cards = [
-    { label: 'Pledge Kiosk', sub: 'For guests & tablet stands', img: img1, note: 'Public' },
+    { label: session.submission_type === 'textarea' ? 'Review Kiosk' : 'Pledge Kiosk', sub: 'For guests & tablet stands', img: img1, note: 'Public' },
     { label: 'Big Screen Showcase', sub: 'For LED wall / projector', img: img2, note: 'Public' },
     { label: 'Organizer Admin', sub: 'Exports, moderation & settings', img: img3, note: 'Private' },
   ];
@@ -186,8 +186,8 @@ export function SessionSharePanel({ session, adminToken, showLinks = false, show
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <QrCodeCard
-          title="Pledge Kiosk"
-          description="Open on touch kiosks or share with attendees"
+          title={session.submission_type === 'textarea' ? 'Review Kiosk' : 'Pledge Kiosk'}
+          description={session.submission_type === 'textarea' ? 'Open on touch kiosks to collect guest reviews' : 'Open on touch kiosks or share with attendees'}
           url={pledgeUrl}
           filename={`wallwishes-${session.id}-kiosk-qr.png`}
           badge="Public"
@@ -202,7 +202,7 @@ export function SessionSharePanel({ session, adminToken, showLinks = false, show
         {adminToken ? (
           <QrCodeCard
             title="Admin Console"
-            description="Moderate pledges, configure the Wall, and export files"
+            description="Moderate submissions, configure the Wall, and export files"
             url={adminUrl}
             filename={`wallwishes-${session.id}-admin-qr.png`}
             badge="Private"
@@ -219,7 +219,7 @@ export function SessionSharePanel({ session, adminToken, showLinks = false, show
       {showLinks && <div className="flex flex-wrap items-center gap-3 pt-1">
         <Link href={`/s/${session.id}/pledge`} target="_blank" rel="noopener noreferrer">
           <Button type="button" variant="filled" startIcon={<PenTool className="h-4 w-4" />}>
-            Open Pledge Kiosk
+            Open {session.submission_type === 'textarea' ? 'Review' : 'Pledge'} Kiosk
           </Button>
         </Link>
         <Link href={`/s/${session.id}/showcase`} target="_blank" rel="noopener noreferrer">

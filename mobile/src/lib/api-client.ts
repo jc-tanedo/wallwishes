@@ -1,3 +1,4 @@
+import { REVIEW_UPGRADE_MESSAGE, supportsReviewWalls } from '@wallwishes/review';
 import { createOrganizerClient } from '@wallwishes/organizer-client';
 import type { SessionAdmin, SessionBackup, SessionSummary } from '@wallwishes/types';
 import { normalizeServerBaseUrl } from '@wallwishes/url';
@@ -58,6 +59,11 @@ export function createInstanceApiClient(rawBaseUrl: string, auth?: InstanceApiAu
   function resolveUrl(path: string): string {
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
     return `${baseUrl}${cleanPath}`;
+  }
+
+  async function requireReviewSupport(message: string) {
+    const health = await transport('/api/health', { method: 'GET', cache: 'no-store' }, { includeBearer: false });
+    if (!await supportsReviewWalls(health)) throw new Error(message);
   }
 
   async function resolveBearerToken(): Promise<string | null> {
@@ -145,7 +151,8 @@ export function createInstanceApiClient(rawBaseUrl: string, auth?: InstanceApiAu
       );
     },
 
-    createSession(input: Record<string, unknown>) {
+    async createSession(input: Record<string, unknown>) {
+      if (input.submission_type === 'textarea') await requireReviewSupport(REVIEW_UPGRADE_MESSAGE);
       return requestJson<{ session: SessionAdmin; adminToken: string }>(
         '/api/sessions',
         {
@@ -190,7 +197,11 @@ export function createInstanceApiClient(rawBaseUrl: string, auth?: InstanceApiAu
       };
     },
 
-    importSessionBackup(backup: SessionBackup | string) {
+    async importSessionBackup(backup: SessionBackup | string) {
+      const data: SessionBackup = typeof backup === 'string' ? JSON.parse(backup) : backup;
+      if (data.session?.submission_type === 'textarea') {
+        await requireReviewSupport('Upgrade the server to restore review walls. No wall was created.');
+      }
       return requestJson<{ session: SessionAdmin; adminToken: string }>(
         '/api/dashboard/sessions',
         {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDashboardRole } from './dashboard-auth';
 import { MAX_AUTH_BODY_BYTES, MAX_PLEDGE_BODY_BYTES, readJsonWithLimit } from './rate-limit';
+import { REVIEW_CLIENT_HEADER } from './review';
 import { sessionCore } from './session-core';
 
 export function extractAdminToken(
@@ -33,11 +34,20 @@ export async function getOrganizer(sessionId: string, request: Request,
 export async function requireSessionAndAdmin(
   sessionId: string,
   request: Request,
-  options?: { allowQuery?: boolean; bodyToken?: string | null }
+  options?: { allowQuery?: boolean; bodyToken?: string | null; moderate?: boolean }
 ) {
   const organizer = await getOrganizer(sessionId, request, options);
   const access = await organizer.authorize();
-  if (access.status === 'allowed') return { ...access, organizer, error: null };
+  if (access.status === 'allowed') {
+    // Older clients display a blank signature in place of the review text.
+    if (options?.moderate && access.session.submission_type === 'textarea' && request.headers.get(REVIEW_CLIENT_HEADER) !== '1') {
+      return { error: markPrivate(NextResponse.json(
+        { error: 'Upgrade the app or open the web dashboard to moderate written reviews.' },
+        { status: 409 }
+      )) };
+    }
+    return { ...access, organizer, error: null };
+  }
 
   const missing = access.status === 'missing';
   return {

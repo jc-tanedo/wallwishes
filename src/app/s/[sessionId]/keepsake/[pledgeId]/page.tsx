@@ -76,7 +76,7 @@ export default function PledgeKeepsakePage() {
   };
 
   const svgSignatureUrl = withBasePath(
-    `/api/sessions/${session.id}/pledges/${pledge.id}/signature?format=svg`
+    `/api/sessions/${session.id}/pledges/${pledge.id}/${session.submission_type === 'textarea' ? 'artwork' : 'signature'}?format=svg`
   );
 
   return (
@@ -84,7 +84,7 @@ export default function PledgeKeepsakePage() {
       <TopAppBar
         variant="small"
         title={session.title}
-        subtitle="Digital Pledge Keepsake"
+        subtitle={session.submission_type === 'textarea' ? 'Digital Review Keepsake' : 'Digital Pledge Keepsake'}
         actions={<ThemeToggle variant="standard" size="sm" onChange={actions.changeTheme} />}
       />
 
@@ -127,7 +127,7 @@ export default function PledgeKeepsakePage() {
 
           <a href={svgSignatureUrl} download>
             <Button type="button" variant="outlined" startIcon={<Download className="h-4 w-4" />}>
-              Signature SVG
+              {session.submission_type === 'textarea' ? 'Review SVG' : 'Signature SVG'}
             </Button>
           </a>
         </div>

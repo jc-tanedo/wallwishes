@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import { normalizeEngagementConfig, type EngagementConfig } from './engagement';
 import { createPostgresPool, initializeSchema } from './postgres.mjs';
 import { DEFAULT_PLEDGE_STATEMENT, normalizeKioskConfig, SESSION_NUMBER_SETTINGS, SESSION_SEED_COLOR, type KioskConfig } from './session-config';
-import { buildSanitizedSignatureSvg } from './signature';
+import { buildSanitizedSignatureSvg, createEmptySignature } from './signature';
 import {
   FIELDS_CONFIG_KEYS,
   normalizeFieldsConfig,
@@ -19,6 +19,7 @@ import {
   type SignatureStrokeData,
   type ThemeMode,
 } from './types';
+import { DEFAULT_REVIEW_ANIMATION, isReviewAnimation, type SubmissionType, type ReviewAnimation } from './review';
 
 interface Database {
   query<Row = Record<string, unknown>>(text: string, values?: unknown[]): Promise<{ rows: Row[] }>;
@@ -88,6 +89,8 @@ interface SessionRow {
   engagement_config?: Partial<EngagementConfig> | null;
   showcase_background: ShowcaseBackground | null;
   fields_config_json: string;
+  submission_type?: string;
+  review_animation?: string;
   created_at: string;
   updated_at: string;
   archived_at: string | null;
@@ -102,6 +105,8 @@ interface PledgeRow {
   email: string | null;
   phone: string | null;
   message: string | null;
+  review_text?: string | null;
+  rating?: number | null;
   signature_svg: string;
   signature_strokes_json: string;
   is_hidden: number;
@@ -144,6 +149,8 @@ function mapSessionRow(row: SessionRow): SessionAdmin {
     engagement_config: normalizeEngagementConfig(row.engagement_config),
     showcase_background: row.showcase_background,
     fields_config: safeParseFieldsConfig(row.fields_config_json),
+    submission_type: row.submission_type === 'textarea' ? 'textarea' : 'illustration',
+    review_animation: isReviewAnimation(row.review_animation) ? row.review_animation : DEFAULT_REVIEW_ANIMATION,
     created_at: row.created_at,
     updated_at: row.updated_at,
     archived_at: row.archived_at,
@@ -168,6 +175,8 @@ function mapPledgeRow(row: PledgeRow): PledgeRecord {
     email: row.email,
     phone: row.phone,
     message: row.message,
+    review_text: row.review_text ?? null,
+    rating: row.rating == null ? null : Number(row.rating),
     signature_svg: row.signature_svg,
     signature_strokes: safeParseStrokes(row.signature_strokes_json),
     is_hidden: Number(row.is_hidden) === 1,
@@ -188,6 +197,8 @@ export interface CreateSessionInput {
   grid_rows?: number;
   page_interval_seconds?: number;
   spotlight_seconds?: number;
+  submission_type?: SubmissionType;
+  review_animation?: ReviewAnimation;
   floating_signatures?: boolean;
   show_showcase_header?: boolean;
   show_pledge_names?: boolean;
@@ -218,8 +229,8 @@ async function insertSession(db: Database, input: CreateSessionInput) {
       grid_columns, grid_rows, page_interval_seconds, spotlight_seconds,
       floating_signatures, show_showcase_header, show_pledge_names,
       require_moderation, kiosk_config, engagement_config, showcase_background, fields_config_json,
-      created_at, updated_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING *`,
+      submission_type, review_animation, created_at, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25) RETURNING *`,
     [
       sessionId,
       adminTokenHash,
@@ -242,6 +253,8 @@ async function insertSession(db: Database, input: CreateSessionInput) {
       normalizeEngagementConfig(input.engagement_config),
       input.showcase_background ?? null,
       JSON.stringify(normalizeFieldsConfig(input.fields_config)),
+      input.submission_type ?? 'illustration',
+      input.review_animation ?? 'living-typography',
       now,
       now,
     ]
@@ -266,7 +279,7 @@ async function rotateSessionAdminTokenWith(
   return rows[0] ? { session: mapSessionRow(rows[0]), adminToken } : null;
 }
 
-export type UpdateSessionInput = Partial<Omit<CreateSessionInput, 'kiosk_config' | 'engagement_config' | 'fields_config'>> & {
+export type UpdateSessionInput = Partial<Omit<CreateSessionInput, 'kiosk_config' | 'engagement_config' | 'fields_config' | 'submission_type' | 'review_animation'>> & {
   archived?: boolean;
   kiosk_config?: Partial<KioskConfig>;
   engagement_config?: Partial<EngagementConfig>;
@@ -279,6 +292,8 @@ export interface CreatePledgeInput {
   email?: string | null;
   phone?: string | null;
   message?: string | null;
+  review_text?: string | null;
+  rating?: number | null;
   paths: string[];
 }
 
@@ -307,7 +322,9 @@ function buildPledgeInsertValues(
 ) {
   const id = crypto.randomUUID();
   const createdAt = metadata?.created_at ?? new Date().toISOString();
-  const { svg, strokeData } = buildSanitizedSignatureSvg(input.paths, '#111827');
+  const { svg, strokeData } = input.review_text?.trim()
+    ? createEmptySignature()
+    : buildSanitizedSignatureSvg(input.paths, '#111827');
 
   return [
     id,
@@ -317,6 +334,8 @@ function buildPledgeInsertValues(
     input.email?.trim() || null,
     input.phone?.trim() || null,
     input.message?.trim() || null,
+    input.review_text?.trim() || null,
+    input.rating ?? null,
     svg,
     JSON.stringify(strokeData),
     metadata?.is_hidden ? 1 : 0,
@@ -335,10 +354,10 @@ async function insertPledge(
 
   const { rows } = await db.query<PledgeRow>(
     `INSERT INTO pledges (
-      id, session_id, name, organization, email, phone, message,
+      id, session_id, name, organization, email, phone, message, review_text, rating,
       signature_svg, signature_strokes_json, is_hidden, created_at, moderation_status
     )
-    SELECT $1, id, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+    SELECT $1, id, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
       FROM sessions WHERE id = $2 AND archived_at IS NULL FOR SHARE
     RETURNING *`,
     values
@@ -371,7 +390,7 @@ export async function insertPledgesBatch(
     }
 
     const sql = `INSERT INTO pledges (
-      id, session_id, name, organization, email, phone, message,
+      id, session_id, name, organization, email, phone, message, review_text, rating,
       signature_svg, signature_strokes_json, is_hidden, created_at, moderation_status
     ) VALUES ${valueTuples.join(', ')}`;
 
@@ -542,6 +561,11 @@ export function createSessionStore(getPool: () => Promise<Database>, transaction
       const { rows: [row] } = await db.query<SessionRow>('SELECT * FROM sessions WHERE id = $1 FOR SHARE', [sessionId]);
       if (!row) return { status: 'missing' as const };
       if (row.archived_at) return { status: 'archived' as const };
+      const sessionType = row.submission_type === 'textarea' ? 'textarea' : 'illustration';
+      const review = Boolean(input.review_text?.trim());
+      if ((sessionType === 'textarea') !== review) {
+        return { status: 'invalid' as const, error: sessionType === 'textarea' ? 'This wall accepts written reviews only.' : 'This wall accepts illustrations only.', issues: undefined };
+      }
       const fields = safeParseFieldsConfig(row.fields_config_json);
       const submission = { ...input };
       for (const field of FIELDS_CONFIG_KEYS) {
@@ -556,7 +580,7 @@ export function createSessionStore(getPool: () => Promise<Database>, transaction
       }
       const pledge = await insertPledge(db, sessionId, submission, resolveNewPledgeModeration(Boolean(row.require_moderation)));
       if (!pledge) return { status: 'archived' as const };
-      return { status: 'created' as const, pledge };
+      return { status: 'created' as const, pledge, showNames: row.show_pledge_names };
     });
   }
 
@@ -581,9 +605,9 @@ export function createSessionStore(getPool: () => Promise<Database>, transaction
     credentials?: WriteCredentials
   ) {
     const db = await getPool();
-    const { rows: [row] } = await db.query<PledgeRow & { previous_hidden: number; previous_status: string }>(
+    const { rows: [row] } = await db.query<PledgeRow & { previous_hidden: number; previous_status: string; show_pledge_names: boolean }>(
       `WITH target AS (
-        SELECT p.id, p.is_hidden, p.moderation_status FROM pledges p
+        SELECT p.id, p.is_hidden, p.moderation_status, s.show_pledge_names FROM pledges p
         JOIN sessions s ON s.id = p.session_id
         WHERE p.session_id = $1 AND p.id = $2 AND ($8 OR s.admin_token_hash = $9)
         FOR SHARE OF s FOR UPDATE OF p
@@ -594,13 +618,14 @@ export function createSessionStore(getPool: () => Promise<Database>, transaction
         name = COALESCE($5, p.name),
         organization = CASE WHEN $6 THEN $7 ELSE p.organization END
       FROM target WHERE p.id = target.id
-      RETURNING p.*, target.is_hidden AS previous_hidden, target.moderation_status AS previous_status`,
+      RETURNING p.*, target.show_pledge_names, target.is_hidden AS previous_hidden, target.moderation_status AS previous_status`,
       [sessionId, pledgeId, patch.is_hidden === undefined ? null : Number(patch.is_hidden),
         patch.moderation_status ?? null, patch.name?.trim() ?? null, patch.organization !== undefined,
         patch.organization?.trim() || null, !credentials || Boolean(credentials.superAdmin), credentials?.keyHash ?? null]
     );
     return row ? {
       pledge: mapPledgeRow(row),
+      showNames: row.show_pledge_names,
       previous: { is_hidden: Number(row.previous_hidden) === 1, moderation_status: normalizeModerationStatus(row.previous_status) },
     } : null;
   }
@@ -640,7 +665,8 @@ export function createSessionStore(getPool: () => Promise<Database>, transaction
 
       return {
         format: 'wallwishes-session',
-        version: 1,
+        // A v1-only reader would silently restore an empty review wall as an illustration wall.
+        version: session.submission_type === 'textarea' ? 2 : 1,
         session: mapSessionRow(session),
         pledges: rows.map((row) => ({
           name: row.name,
@@ -648,6 +674,8 @@ export function createSessionStore(getPool: () => Promise<Database>, transaction
           email: row.email,
           phone: row.phone,
           message: row.message,
+          review_text: row.review_text ?? null,
+          rating: row.rating == null ? null : Number(row.rating),
           paths: safeParseStrokes(row.signature_strokes_json).paths,
           is_hidden: row.is_hidden === 1,
           moderation_status: normalizeModerationStatus(row.moderation_status),

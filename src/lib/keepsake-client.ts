@@ -15,7 +15,8 @@ function safeSlug(value: string): string {
 }
 
 export function buildKeepsakeFilename(session: SessionPublic, pledge: PledgePublic): string {
-  return `${safeSlug(session.title)}-${safeSlug(pledge.name || 'keepsake')}-keepsake.png`;
+  const displayName = session.show_pledge_names ? pledge.name : 'keepsake';
+  return `${safeSlug(session.title)}-${safeSlug(displayName || 'keepsake')}-keepsake.png`;
 }
 
 export async function renderKeepsakePngBlob(
@@ -95,7 +96,9 @@ export async function shareKeepsakePng(
           title: session.title,
           text:
             session.engagement_config?.keepsake_headline ||
-            `I signed ${session.title}!`,
+            (session.submission_type === 'textarea'
+              ? `I shared a review of ${session.title}!`
+              : `I signed ${session.title}!`),
         });
         return 'shared';
       } catch (error) {

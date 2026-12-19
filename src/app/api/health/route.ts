@@ -13,6 +13,7 @@ const HEALTH_META = {
     bearerDashboardAuth: true,
     headerAdminSse: true,
     accessCardExport: true,
+    reviewWalls: true,
   },
 } as const;
 

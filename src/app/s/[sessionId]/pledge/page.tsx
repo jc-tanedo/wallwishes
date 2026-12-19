@@ -26,13 +26,15 @@ import { useParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import QRCode from 'qrcode';
 import { AnimatedSignature } from '@/components/AnimatedSignature';
+import { ReviewCard } from '@/components/ReviewReveal';
+import { MAX_REVIEW_LENGTH } from '@/lib/review';
 import { QrCodeCard } from '@/components/QrCodeCard';
 import { SignaturePad } from '@/components/SignaturePad';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { shareKeepsakePng } from '@/lib/keepsake-client';
 import { isKioskLocked } from '@/lib/session-config';
 import { useKioskScreen } from '@/lib/live-session/react';
-import { normalizeFieldsConfig } from '@/lib/types';
+import { isVisiblePledge, normalizeFieldsConfig } from '@/lib/types';
 import { buildPublicUrl, withBasePath } from '@/lib/url';
 
 export default function PledgeKioskPage() {
@@ -51,6 +53,8 @@ export default function PledgeKioskPage() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
+  const [reviewText, setReviewText] = useState('');
+  const [rating, setRating] = useState<number | null>(null);
   const [paths, setPaths] = useState<string[]>([]);
   const [sigError, setSigError] = useState(false);
 
@@ -67,9 +71,10 @@ export default function PledgeKioskPage() {
   // UI extras
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const isReview = session?.submission_type === 'textarea';
   const syncOfflineQueue = async (notify = false) => {
     const synced = await actions.syncQueue();
-    if (notify && synced > 0) void show(`Synced ${synced} offline ${synced === 1 ? 'pledge' : 'pledges'}`);
+    if (notify && synced > 0) void show(`Synced ${synced} offline ${isReview ? 'review' : 'pledge'}${synced === 1 ? '' : 's'}`);
   };
 
   useEffect(() => {
@@ -90,6 +95,8 @@ export default function PledgeKioskPage() {
     setEmail('');
     setPhone('');
     setMessage('');
+    setReviewText('');
+    setRating(null);
     setPaths([]);
     setSigError(false);
     setShowKeepsakeQr(false);
@@ -141,9 +148,9 @@ export default function PledgeKioskPage() {
     e.preventDefault();
     if (!session) return;
 
-    if (paths.length === 0) {
+    if (isReview ? !reviewText.trim() : paths.length === 0) {
       setSigError(true);
-      void show('Please draw your signature before submitting');
+      void show(isReview ? 'Please write your review before submitting' : 'Please draw your signature before submitting');
       return;
     }
 
@@ -154,7 +161,7 @@ export default function PledgeKioskPage() {
       email: fc.email.enabled ? email.trim() || null : null,
       phone: fc.phone.enabled ? phone.trim() || null : null,
       message: fc.message.enabled ? message.trim() || null : null,
-      paths,
+      ...(isReview ? { review_text: reviewText.trim(), rating, paths: [] as string[] } : { paths }),
     };
 
     const error = await actions.submit(payload);
@@ -166,7 +173,7 @@ export default function PledgeKioskPage() {
       <div className="flex min-h-screen flex-col items-center justify-center gap-4">
         <LoadingIndicator size={56} />
         <p className="text-sm font-medium text-[var(--md-sys-color-on-surface-variant)]">
-          Loading pledge kiosk…
+          Loading kiosk…
         </p>
       </div>
     );
@@ -177,7 +184,7 @@ export default function PledgeKioskPage() {
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4 text-center">
         <h1 className="font-brand text-2xl font-bold">Session Not Found</h1>
         <p className="max-w-md text-sm text-[var(--md-sys-color-on-surface-variant)]">
-          The pledge session <span className="font-mono font-semibold">{sessionId}</span> does not
+          The session <span className="font-mono font-semibold">{sessionId}</span> does not
           exist or has been removed.
         </p>
         <Link href="/">
@@ -193,7 +200,7 @@ export default function PledgeKioskPage() {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center">
         <h1 className="font-brand text-3xl font-bold">{session.title}</h1>
-        <p>This session is archived and no longer accepting pledges.</p>
+        <p>This session is archived and no longer accepting {isReview ? 'reviews' : 'pledges'}.</p>
         <Link href={`/s/${session.id}/showcase`}>
           View the showcase
         </Link>
@@ -206,9 +213,10 @@ export default function PledgeKioskPage() {
   const kioskLocked = isKioskLocked(kioskConfig, unlockedLocally);
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const kioskUrl = origin ? buildPublicUrl(origin, `/s/${session.id}/pledge`) : '';
-  const svgDownloadUrl = submittedPledge && !submittedOffline
+  const publicReceipt = submittedPledge && !submittedOffline && isVisiblePledge(submittedPledge);
+  const svgDownloadUrl = publicReceipt
     ? withBasePath(
-        `/api/sessions/${session.id}/pledges/${submittedPledge.id}/signature?format=svg`
+        `/api/sessions/${session.id}/pledges/${submittedPledge.id}/${isReview ? 'artwork' : 'signature'}?format=svg`
       )
     : '';
 
@@ -463,29 +471,33 @@ export default function PledgeKioskPage() {
               <TextField
                 variant="outlined"
                 style={{ minWidth: 0 }}
-                label={fc.message.label}
+                label={isReview && fc.message.label === 'Personal Pledge Note' ? 'Personal Review Note' : fc.message.label}
                 required={fc.message.required}
                 multiline
                 rows={2}
-                placeholder="Write a brief personal commitment..."
+                placeholder={isReview ? 'Add a personal note...' : 'Write a brief personal commitment...'}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 disabled={submitting}
               />
             )}
 
-            <SignaturePad
-              onChange={handlePathsChange}
-              resetSignal={resetVersion}
-              disabled={submitting}
-              error={sigError}
-            />
+            {isReview ? (
+              <div className="space-y-3">
+                <label htmlFor="guest-review" className="block text-sm font-semibold">Your review</label>
+                <textarea id="guest-review" required maxLength={MAX_REVIEW_LENGTH} rows={6} value={reviewText} onChange={(event) => { setReviewText(event.target.value); if (event.target.value.trim()) setSigError(false); }} disabled={submitting} aria-invalid={sigError} aria-describedby="review-counter" placeholder="Share your experience..." className="w-full resize-y rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4 text-base leading-relaxed text-[var(--md-sys-color-on-surface)] outline-none focus:border-[var(--md-sys-color-primary)] focus:ring-2 focus:ring-[var(--md-sys-color-primary)]/20" />
+                <div className="flex items-center justify-between gap-3">
+                  <span id="review-counter" className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{reviewText.length}/{MAX_REVIEW_LENGTH}</span>
+                  <div role="group" aria-label="Optional star rating" className="flex flex-wrap items-center gap-1"><span className="mr-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">Optional rating</span>{[1, 2, 3, 4, 5].map((value) => <button key={value} type="button" disabled={submitting} aria-label={`${value} star${value === 1 ? '' : 's'}`} aria-pressed={rating === value} onClick={() => setRating((previous) => previous === value ? null : value)} className={`rounded p-1 text-2xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)] ${rating != null && value <= rating ? 'text-amber-500' : 'text-current/25'}`}>★</button>)}{rating != null && <button type="button" onClick={() => setRating(null)} className="ml-1 text-xs underline">Clear</button>}</div>
+                </div>
+              </div>
+            ) : <SignaturePad onChange={handlePathsChange} resetSignal={resetVersion} disabled={submitting} error={sigError} />}
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <span className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                {session.require_moderation
-                  ? 'Your signature will appear on the big screen wall after moderator approval.'
-                  : 'Your signature appears live on the big screen wall immediately after submission.'}
+                {isReview
+                  ? session.require_moderation ? 'Your review will appear on the big screen after moderator approval.' : 'Your review appears live on the big screen immediately after submission.'
+                  : session.require_moderation ? 'Your signature will appear on the big screen wall after moderator approval.' : 'Your signature appears live on the big screen wall immediately after submission.'}
               </span>
 
               <Button
@@ -501,7 +513,7 @@ export default function PledgeKioskPage() {
                   )
                 }
               >
-                {submitting ? 'Submitting Pledge…' : 'Submit Pledge'}
+                {submitting ? (isReview ? 'Submitting Review…' : 'Submitting Pledge…') : (isReview ? 'Submit Review' : 'Submit Pledge')}
               </Button>
             </div>
           </form>
@@ -522,7 +534,7 @@ export default function PledgeKioskPage() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.94, y: 10 }}
               transition={{ type: 'spring', stiffness: 320, damping: 26 }}
-              className="flex w-full max-w-xl flex-col items-center gap-5 rounded-[36px] bg-[var(--md-sys-color-surface-container-high)] p-7 text-center text-[var(--md-sys-color-on-surface)] shadow-2xl sm:p-10"
+              className="flex max-h-[calc(100dvh-2rem)] w-full max-w-xl flex-col items-center gap-5 overflow-y-auto rounded-[36px] bg-[var(--md-sys-color-surface-container-high)] p-7 text-center text-[var(--md-sys-color-on-surface)] shadow-2xl sm:p-10"
             >
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-md">
                 {submittedOffline || submittedPledge.moderation_status === 'pending' ? (
@@ -540,21 +552,18 @@ export default function PledgeKioskPage() {
                   {submittedOffline
                     ? `Saved safely on this device — will sync automatically to ${session.title} once reconnected.`
                     : submittedPledge.moderation_status === 'pending'
-                      ? 'Your pledge has been received and sent for moderator approval.'
-                      : `Your pledge is now spotlighted and saved on the ${session.title} wall.`}
+                      ? `Your ${isReview ? 'review' : 'pledge'} has been received and sent for moderator approval.`
+                      : `Your ${isReview ? 'review' : 'pledge'} is now spotlighted and saved on the ${session.title} wall.`}
                 </p>
               </div>
 
               <div className="w-full space-y-2">
                 <div className="w-full rounded-3xl border border-[var(--md-sys-color-outline-variant)] bg-white p-5 shadow-inner">
-                  <AnimatedSignature
-                    strokeData={submittedPledge.signature_strokes}
-                    animate={true}
-                    inkColor="#111827"
-                    className="mx-auto h-36 w-full"
-                  />
+                  {isReview
+                    ? <ReviewCard text={submittedPledge.review_text ?? ''} rating={submittedPledge.rating} name={submittedPledge.name} organization={submittedPledge.organization} className="text-left shadow-none" />
+                    : <AnimatedSignature strokeData={submittedPledge.signature_strokes} animate={true} inkColor="#111827" className="mx-auto h-36 w-full" />}
                 </div>
-                {submittedPledge.organization && (
+                {!isReview && submittedPledge.organization && (
                   <p className="text-xs font-semibold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
                     {submittedPledge.organization}
                   </p>
@@ -625,8 +634,7 @@ export default function PledgeKioskPage() {
                 )}
 
                 {session.engagement_config.keepsake_enabled &&
-                  !submittedOffline &&
-                  submittedPledge.moderation_status === 'approved' && (
+                  publicReceipt && (
                     <Button
                       type="button"
                       variant={showKeepsakeQr ? 'filled' : 'outlined'}
@@ -679,7 +687,7 @@ export default function PledgeKioskPage() {
             exit={{ opacity: 0 }}
             role="button"
             tabIndex={0}
-            aria-label="Tap anywhere to start signing the pledge wall"
+            aria-label={isReview ? 'Tap anywhere to write a review' : 'Tap anywhere to start signing the pledge wall'}
             onClick={() => actions.dismissAttract()}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
@@ -718,7 +726,7 @@ export default function PledgeKioskPage() {
             </div>
             <div className="mt-2 inline-flex items-center gap-2.5 rounded-full bg-[var(--md-sys-color-primary)] px-7 py-3.5 text-base font-bold text-[var(--md-sys-color-on-primary)] shadow-lg">
               <PenLine className="h-5 w-5" />
-              <span>Tap anywhere to sign</span>
+              <span>{isReview ? 'Tap anywhere to review' : 'Tap anywhere to sign'}</span>
             </div>
           </motion.div>
         )}
@@ -764,7 +772,7 @@ export default function PledgeKioskPage() {
       <Dialog
         open={qrOpen}
         onClose={() => setQrOpen(false)}
-        title="Sign From Your Own Device"
+        title={isReview ? 'Review From Your Own Device' : 'Sign From Your Own Device'}
         actions={
           <Button type="button" variant="filled" onClick={() => setQrOpen(false)}>
             Close
@@ -772,8 +780,8 @@ export default function PledgeKioskPage() {
         }
       >
         <QrCodeCard
-          title="Pledge Kiosk QR"
-          description="Attendees can scan this QR code to submit their pledge from their phone."
+          title={isReview ? 'Review Kiosk QR' : 'Pledge Kiosk QR'}
+          description={isReview ? 'Scan this QR code to write a review on your phone.' : 'Attendees can scan this QR code to submit their pledge from their phone.'}
           url={kioskUrl}
           filename={`wallwishes-${session.id}-kiosk-qr.png`}
         />

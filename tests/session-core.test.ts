@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTestSessionCore } from '@/lib/session-core';
 import { DEFAULT_KIOSK_CONFIG } from '@/lib/session-config';
+import { DEFAULT_FIELDS_CONFIG, sessionBackupSchema } from '@/lib/types';
 
 test('public Session reads redact the Kiosk PIN and organizer reads retain it', async (t) => {
   const core = await createTestSessionCore();
@@ -16,6 +17,42 @@ test('public Session reads redact the Kiosk PIN and organizer reads retain it', 
   assert.equal(Object.hasOwn(publicSession!.kiosk_config, 'unlock_pin'), false);
   assert.equal((await core.admin(session.id, { token: adminToken }).getSession())?.session.kiosk_config.unlock_pin, '1234');
   assert.equal(await core.admin(session.id, { token: 'wrong' }).getSession(), null);
+});
+
+test('submission type is fixed at creation and enforces review versus illustration payloads', async (t) => {
+  const core = await createTestSessionCore();
+  t.after(() => core.close());
+  const illustration = await core.createSession({ title: 'Art wall' });
+  const review = await core.createSession({ title: 'Review wall', submission_type: 'textarea', review_animation: 'kinetic', require_moderation: true, fields_config: { ...DEFAULT_FIELDS_CONFIG, message: { enabled: true, required: true, label: 'Private note' } } });
+  assert.equal(illustration.session.submission_type, 'illustration');
+  assert.equal(review.session.submission_type, 'textarea');
+  assert.equal((await core.public.getSession(review.session.id))?.review_animation, 'kinetic');
+
+  const oldStyle = await core.public.submitPledge(review.session.id, { name: 'Attendee', paths: ['M 10 10 L 50 50'] });
+  assert.equal(oldStyle.status, 'invalid');
+  assert.equal((await core.public.submitPledge(review.session.id, { review_text: 'A wonderful visit.', paths: [] })).status, 'invalid');
+  const reviewResult = await core.public.submitPledge(review.session.id, {
+    name: 'Attendee', review_text: '  A wonderful visit.  ', rating: 5, message: '  Keep this private  ', paths: [],
+  });
+  assert.equal(reviewResult.status, 'created');
+  if (reviewResult.status === 'created') {
+    assert.equal(reviewResult.pledge.review_text, 'A wonderful visit.');
+    assert.equal(reviewResult.pledge.rating, 5);
+    assert.equal(reviewResult.pledge.message, 'Keep this private');
+    assert.equal(reviewResult.pledge.moderation_status, 'pending');
+    assert.deepEqual(reviewResult.pledge.signature_strokes.paths, []);
+    assert.deepEqual(await core.public.listPledges(review.session.id), []);
+  }
+  assert.equal((await core.public.submitPledge(review.session.id, { review_text: 'Test', paths: ['M 1 1 L 3 3'] })).status, 'invalid');
+  assert.equal((await core.public.submitPledge(illustration.session.id, { name: 'Attendee', paths: ['M 10 10 L 50 50'] })).status, 'created');
+  assert.equal((await core.admin(review.session.id, { token: review.adminToken }).updateSession({ title: 'Retitled' }))?.submission_type, 'textarea');
+  const backup = await core.superAdmin.exportBackup(review.session.id);
+  assert.equal(backup?.session.submission_type, 'textarea');
+  const restored = await core.superAdmin.importBackup(backup!);
+  const restoredPledges = await core.admin(restored.session.id, { token: restored.adminToken }).listPledges();
+  assert.equal(restoredPledges?.[0].review_text, 'A wonderful visit.');
+  assert.equal(restoredPledges?.[0].rating, 5);
+  assert.equal(restoredPledges?.[0].message, 'Keep this private');
 });
 
 test('pending Pledges reach the organizer stream and become public on approval', async (t) => {
@@ -173,5 +210,61 @@ test('fields_config.name toggles visibility, defaults cleanly, enforces required
   assert.equal(accepted.status, 'created');
   if (accepted.status === 'created') {
     assert.equal(accepted.pledge.name, 'Ada');
+  }
+});
+
+test('hidden reviewer names stay available to organizers alone across reads and live events', async (t) => {
+  const core = await createTestSessionCore();
+  t.after(() => core.close());
+  const { session: { id }, adminToken } = await core.createSession({
+    title: 'Anonymous reviews', submission_type: 'textarea', show_pledge_names: false,
+  });
+  const organizer = core.admin(id, { token: adminToken });
+  const publicNames: string[] = [];
+  const adminNames: string[] = [];
+  t.after(core.public.subscribe(id, event => {
+    if ('pledge' in event) publicNames.push(event.pledge.name);
+  }));
+  const stop = await core.subscribeAdmin(id, { token: adminToken }, event => {
+    if ('pledge' in event) adminNames.push(event.pledge.name);
+  });
+  if (typeof stop === 'function') t.after(stop);
+  const created = await core.public.submitPledge(id, { name: 'Kim', review_text: 'Brilliant!' });
+  assert.equal(created.status, 'created');
+  const pledgeId = created.pledge.id;
+  await organizer.updatePledge(pledgeId, { name: 'Lee' });
+  await organizer.spotlightPledge(pledgeId);
+  assert.deepEqual(publicNames, ['', '', '']);
+  assert.deepEqual(adminNames, ['Kim', 'Lee', 'Lee']);
+  assert.equal(created.pledge.name, '');
+  assert.equal((await core.public.listPledges(id))[0].name, '');
+  assert.equal((await core.public.getVisiblePledge(id, pledgeId))?.name, '');
+  const keepsake = await core.public.getKeepsake(id, pledgeId);
+  assert.equal(keepsake.status, 'available');
+  assert.equal(keepsake.pledge.name, '');
+  assert.equal((await organizer.getPledge(pledgeId))?.name, 'Lee');
+  await organizer.updateSession({ show_pledge_names: true });
+  await organizer.spotlightPledge(pledgeId);
+  assert.equal(publicNames.at(-1), 'Lee');
+  assert.equal((await core.public.listPledges(id))[0].name, 'Lee');
+});
+
+test('review backups signal a new format even when empty, and old backups remain restorable', async (t) => {
+  const core = await createTestSessionCore();
+  t.after(() => core.close());
+  for (const submission_type of ['illustration', 'textarea'] as const) {
+    const { session } = await core.createSession({ title: 'Original', submission_type, review_animation: 'kinetic' });
+    const backup = await core.superAdmin.exportBackup(session.id);
+    assert.ok(backup);
+    assert.equal(backup.version, submission_type === 'textarea' ? 2 : 1);
+    for (const version of [1, backup.version]) {
+      const parsed = sessionBackupSchema.parse({ ...backup, version });
+      const restored = await core.superAdmin.importBackup(parsed);
+      assert.equal(restored.session.submission_type, submission_type);
+      assert.equal(restored.session.review_animation, 'kinetic');
+    }
+    if (submission_type === 'illustration') {
+      assert.equal(sessionBackupSchema.safeParse({ ...backup, version: 2 }).success, false);
+    }
   }
 });

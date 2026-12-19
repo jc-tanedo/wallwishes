@@ -22,3 +22,12 @@ test('organizer requests carry the key in headers and preserve dirty settings', 
   assert.equal(new Headers(calls[2].init?.headers).get('x-admin-token'), 'organizer-key');
   assert.deepEqual(JSON.parse(calls[0].init?.body as string), { kiosk_config: { lock_enabled: true } });
 });
+
+test('organizers download reviews through the artwork route', async () => {
+  const client = createOrganizerClient('wall', 'key', async (path, init) => {
+    assert.equal(path, '/api/sessions/wall/pledges/entry/artwork?format=svg');
+    assert.equal(new Headers(init?.headers).get('x-admin-token'), 'key');
+    return new Response('<svg/>');
+  });
+  assert.equal((await client.artwork('entry')).filename, 'review-entry.svg');
+});

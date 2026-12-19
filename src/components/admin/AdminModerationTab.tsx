@@ -5,17 +5,19 @@ import { Button, ButtonGroup, Card, IconButton, Switch, TabPanel, TextField, Too
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import { Check, Clock, Download, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { AnimatedSignature } from '@/components/AnimatedSignature';
+import { ReviewCard } from '@/components/ReviewReveal';
 import { countSessionPledges, isVisiblePledge, type PledgeRecord } from '@/lib/types';
 
 type VisibilityFilter = 'all' | 'pending' | 'visible' | 'hidden';
 const columnHelper = createColumnHelper<PledgeRecord>();
 
 export function AdminModerationTab({
-  pledges, requireModeration, grid, handleToggleVisibility, handleModerate, handleSpotlight, downloadSignature, setDeleteTarget,
+  pledges, requireModeration, grid, submissionType = 'illustration', handleToggleVisibility, handleModerate, handleSpotlight, downloadSignature, setDeleteTarget,
 }: {
   pledges: PledgeRecord[];
   requireModeration: boolean;
   grid: { grid_columns: number; grid_rows: number };
+  submissionType?: 'illustration' | 'textarea';
   handleToggleVisibility(pledge: PledgeRecord, visible: boolean): Promise<void>;
   handleModerate(pledge: PledgeRecord, status: 'approved' | 'rejected'): Promise<void>;
   handleSpotlight(pledge: PledgeRecord): Promise<void>;
@@ -47,7 +49,8 @@ export function AdminModerationTab({
           p.name.toLowerCase().includes(q) ||
           (p.organization?.toLowerCase().includes(q) ?? false) ||
           (p.email?.toLowerCase().includes(q) ?? false) ||
-          (p.message?.toLowerCase().includes(q) ?? false)
+          (p.message?.toLowerCase().includes(q) ?? false) ||
+          (p.review_text?.toLowerCase().includes(q) ?? false)
         );
       })
       .slice()
@@ -58,22 +61,16 @@ export function AdminModerationTab({
     () => [
       columnHelper.display({
         id: 'signature',
-        header: 'Signature',
+        header: submissionType === 'textarea' ? 'Review' : 'Signature',
         cell: (info) => {
           const p = info.row.original;
-          return (
-            <div className="flex h-14 w-32 items-center justify-center rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-white p-1.5">
-              <AnimatedSignature
-                strokeData={p.signature_strokes}
-                inkColor="#111827"
-                className="h-full w-full"
-              />
-            </div>
-          );
+          return submissionType === 'textarea'
+            ? <div className="w-56"><ReviewCard text={p.review_text ?? ''} rating={p.rating} className="text-xs shadow-none" /></div>
+            : <div className="flex h-14 w-32 items-center justify-center rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-white p-1.5"><AnimatedSignature strokeData={p.signature_strokes} inkColor="#111827" className="h-full w-full" /></div>;
         },
       }),
       columnHelper.accessor('name', {
-        header: 'Pledger',
+        header: submissionType === 'textarea' ? 'Reviewer' : 'Pledger',
         cell: (info) => {
           const p = info.row.original;
           return (
@@ -92,7 +89,7 @@ export function AdminModerationTab({
       }),
       columnHelper.display({
         id: 'details',
-        header: 'Contact & Note',
+        header: submissionType === 'textarea' ? 'Contact & Extra Note' : 'Contact & Note',
         cell: (info) => {
           const p = info.row.original;
           const hasAny = p.email || p.phone || p.message;
@@ -217,7 +214,7 @@ export function AdminModerationTab({
         },
       }),
     ],
-    [handleToggleVisibility, handleModerate, handleSpotlight, setDeleteTarget]
+    [submissionType, handleToggleVisibility, handleModerate, handleSpotlight, setDeleteTarget]
   );
 
   const table = useReactTable({
@@ -299,7 +296,7 @@ export function AdminModerationTab({
                   Approval Queue ({pendingPledges.length})
                 </h2>
                 <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                  Review new submissions before they spotlight on the big screen wall.
+                  Review new {submissionType === 'textarea' ? 'reviews' : 'signatures'} before they spotlight on the big screen wall.
                 </p>
               </div>
             </div>
@@ -312,13 +309,9 @@ export function AdminModerationTab({
                 className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4"
               >
                 <div className="space-y-2.5">
-                  <div className="flex h-24 w-full items-center justify-center rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-white p-2">
-                    <AnimatedSignature
-                      strokeData={pending.signature_strokes}
-                      inkColor="#111827"
-                      className="h-full w-full"
-                    />
-                  </div>
+                  {submissionType === 'textarea'
+                    ? <ReviewCard text={pending.review_text ?? ''} rating={pending.rating} className="text-sm shadow-none" />
+                    : <div className="flex h-24 w-full items-center justify-center rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-white p-2"><AnimatedSignature strokeData={pending.signature_strokes} inkColor="#111827" className="h-full w-full" /></div>}
                   <div>
                     <div className="truncate font-semibold text-[var(--md-sys-color-on-surface)]">
                       {pending.name || 'Unnamed pledge'}
@@ -368,7 +361,7 @@ export function AdminModerationTab({
         <div className="w-full sm:max-w-xs">
           <TextField
             variant="outlined"
-            label="Search pledges"
+            label={submissionType === 'textarea' ? 'Search reviews' : 'Search pledges'}
             placeholder="Name, organization, email…"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -392,7 +385,7 @@ export function AdminModerationTab({
               setVisibilityFilter(val);
             }
           }}
-          aria-label="Filter pledges by visibility"
+          aria-label={`Filter ${submissionType === 'textarea' ? 'reviews' : 'pledges'} by visibility`}
         >
           <Button type="button" value="all" variant="outlined" size="sm">
             All ({pledges.length})
@@ -419,7 +412,7 @@ export function AdminModerationTab({
         {filteredPledges.length === 0 ? (
           <div className="p-12 text-center text-sm text-[var(--md-sys-color-on-surface-variant)]">
             {pledges.length === 0
-              ? 'No pledges submitted yet. Open the Pledge Kiosk to collect your first signature.'
+              ? `No submissions yet. Open the guest Kiosk to collect your first ${submissionType === 'textarea' ? 'review' : 'signature'}.`
               : 'No pledges match your current search/filter.'}
           </div>
         ) : (

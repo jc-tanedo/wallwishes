@@ -3,6 +3,13 @@ import type { SignatureStrokeData } from './types';
 export const SIGNATURE_WIDTH = 800;
 export const SIGNATURE_HEIGHT = 320;
 
+export function createEmptySignature() {
+  return {
+    svg: '',
+    strokeData: { width: SIGNATURE_WIDTH, height: SIGNATURE_HEIGHT, viewBox: `0 0 ${SIGNATURE_WIDTH} ${SIGNATURE_HEIGHT}`, paths: [] },
+  };
+}
+
 const SAFE_SVG_PATH_REGEX = /^[0-9eE.,+\-\sMmLlHhVvCcSsQqTtAaZz]+$/;
 
 export function pointsToSvgPath(stroke: number[][]): string {

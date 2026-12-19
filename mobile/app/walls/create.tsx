@@ -26,6 +26,13 @@ import {
 } from 'lucide-react-native';
 import { DEFAULT_PLEDGE_STATEMENT, SESSION_PRESETS } from '@wallwishes/session-config';
 import {
+  DEFAULT_REVIEW_ANIMATION,
+  REVIEW_ANIMATION_OPTIONS,
+  resolveSubmissionDefaults,
+  type ReviewAnimation,
+  type SubmissionType,
+} from '@wallwishes/review';
+import {
   DEFAULT_ENGAGEMENT_CONFIG,
   DEFAULT_FIELDS_CONFIG,
   DEFAULT_KIOSK_CONFIG,
@@ -42,10 +49,12 @@ import {
   WALL_WIZARD_PRESET_CARDS,
   WALL_WIZARD_STEPS,
   WALL_WIZARD_STEP_META,
+  applyWizardPreset,
   buildWizardReviewSummary,
   getNextWizardStep,
   getPreviousWizardStep,
   getWizardStepIndex,
+  switchWizardSubmissionType,
   validateWizardStep,
   type WallWizardDraft,
   type WallWizardStepId,
@@ -84,6 +93,8 @@ export default function CreateWallScreen() {
   const [activeStep, setActiveStep] = useState<WallWizardStepId>('basics');
   const [previewMode, setPreviewMode] = useState<WizardPreviewMode>('wall');
   const [activePreset, setActivePreset] = useState<PresetKey>('standard');
+  const [submissionType, setSubmissionType] = useState<SubmissionType>('illustration');
+  const [reviewAnimation, setReviewAnimation] = useState<ReviewAnimation>(DEFAULT_REVIEW_ANIMATION);
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [pledgeStatement, setPledgeStatement] = useState(DEFAULT_PLEDGE_STATEMENT);
@@ -112,8 +123,11 @@ export default function CreateWallScreen() {
   const ThemeIcon =
     preference === 'light' ? Sun : preference === 'dark' ? Moon : Smartphone;
 
+  const submissionDefaults = resolveSubmissionDefaults(submissionType);
   const draft: WallWizardDraft = {
-    title,
+    submission_type: submissionType,
+    review_animation: reviewAnimation,
+    title: title.trim() || submissionDefaults.title,
     subtitle,
     pledge_statement: pledgeStatement,
     logo_data_url: logoDataUrl,
@@ -126,6 +140,15 @@ export default function CreateWallScreen() {
     kiosk_config: kioskConfig,
     engagement_config: engagementConfig,
     fields_config: fieldsConfig,
+  };
+
+  const changeSubmissionType = (nextType: SubmissionType) => {
+    const next = switchWizardSubmissionType(draft, nextType);
+    setSubmissionType(next.submission_type);
+    setTitle(next.title);
+    setPledgeStatement(next.pledge_statement);
+    setKioskConfig(next.kiosk_config);
+    setEngagementConfig(next.engagement_config);
   };
 
   const stepIndex = getWizardStepIndex(activeStep);
@@ -151,14 +174,14 @@ export default function CreateWallScreen() {
   };
 
   const applyPreset = (name: PresetKey) => {
-    const preset = SESSION_PRESETS[name];
+    const preset = applyWizardPreset(draft, name);
     setActivePreset(name);
     setFloatingSignatures(preset.floating_signatures);
     setShowShowcaseHeader(preset.show_showcase_header);
     setShowPledgeNames(preset.show_pledge_names);
     setRequireModeration(preset.require_moderation);
-    setKioskConfig({ ...preset.kiosk_config });
-    setEngagementConfig({ ...preset.engagement_config });
+    setKioskConfig(preset.kiosk_config);
+    setEngagementConfig(preset.engagement_config);
     if (!preset.kiosk_config.attract_enabled && previewMode === 'attract') {
       setPreviewMode('wall');
     }
@@ -240,9 +263,11 @@ export default function CreateWallScreen() {
     try {
       const api = await getApiClient(activeServerUrl);
       const created = await api.createSession({
-        title: title.trim() || undefined,
+        title: title.trim() || submissionDefaults.title,
         subtitle: subtitle.trim(),
-        pledge_statement: pledgeStatement.trim() || undefined,
+        submission_type: submissionType,
+        review_animation: reviewAnimation,
+        pledge_statement: pledgeStatement.trim() || submissionDefaults.prompt,
         logo_data_url: logoDataUrl,
         seed_color: seedColor,
         default_theme: defaultTheme,
@@ -265,9 +290,9 @@ export default function CreateWallScreen() {
 
       setCreatedResult(created);
       setAccessModalOpen(true);
-      show('Pledge wall created and saved');
+      show(`${submissionType === 'textarea' ? 'Review wall' : 'Pledge wall'} created and saved`);
     } catch (error) {
-      show(error instanceof Error ? error.message : 'Failed to create pledge wall');
+      show(error instanceof Error ? error.message : 'Failed to create wall');
     } finally {
       setCreating(false);
     }
@@ -319,7 +344,7 @@ export default function CreateWallScreen() {
               { color: palette.onSurface, fontFamily: FONTS.brandBold },
             ]}
           >
-            Create Pledge Wall
+            {submissionType === 'textarea' ? 'Create Review Wall' : 'Create Pledge Wall'}
           </Text>
         </View>
 
@@ -363,7 +388,7 @@ export default function CreateWallScreen() {
                   { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
                 ]}
               >
-                Sign in with an Organizer or Super-Admin dashboard password on this server to create new pledge walls.
+                Sign in with an Organizer or Super-Admin dashboard password on this server to create new walls.
               </Text>
               <M3Button
                 title="Sign in with Password"
@@ -618,11 +643,11 @@ export default function CreateWallScreen() {
                         { color: palette.onSurface, fontFamily: FONTS.brandBold },
                       ]}
                     >
-                      Event Name & Prompt (Optional)
+                      {submissionType === 'textarea' ? 'Review Wall & Prompt (Optional)' : 'Event Name & Prompt (Optional)'}
                     </Text>
                     <M3TextField
                       label="Event Title (Optional)"
-                      placeholder="Community Pledge Wall"
+                      placeholder={submissionDefaults.title}
                       maxLength={120}
                       value={title}
                       onChangeText={setTitle}
@@ -635,8 +660,8 @@ export default function CreateWallScreen() {
                       onChangeText={setSubtitle}
                     />
                     <M3TextField
-                      label="Pledge Statement (Optional)"
-                      placeholder={DEFAULT_PLEDGE_STATEMENT}
+                      label={submissionType === 'textarea' ? 'Review Prompt (Optional)' : 'Pledge Statement (Optional)'}
+                      placeholder={submissionDefaults.prompt}
                       multiline
                       numberOfLines={2}
                       maxLength={320}
@@ -704,16 +729,19 @@ export default function CreateWallScreen() {
                     onValueChange={setShowShowcaseHeader}
                   />
                   <M3SwitchRow
-                    title="Show signer names"
-                    description="Display guest names beneath each signature on the wall."
+                    title={submissionType === 'textarea' ? 'Show reviewer names' : 'Show signer names'}
+                    description={submissionType === 'textarea'
+                      ? 'Display guest names beneath each review on the wall.'
+                      : 'Display guest names beneath each signature on the wall.'}
                     value={showPledgeNames}
                     onValueChange={setShowPledgeNames}
                   />
                   <M3SwitchRow
-                    title="Floating ink signatures"
+                    title={submissionType === 'textarea' ? 'Floating reviews' : 'Floating ink signatures'}
                     description={
                       isThemedStyle
-                        ? `Floating ink is only available in Classic. ${wallStyleLabel} uses its own themed card frame.`
+                        ? `This setting is only available in Classic. ${wallStyleLabel} uses its own themed card frame.`
+                        : submissionType === 'textarea' ? 'Show reviews directly on the wall without paper cards.'
                         : 'Render signatures directly onto the wall canvas without white paper cards.'
                     }
                     disabled={isThemedStyle}
@@ -733,6 +761,91 @@ export default function CreateWallScreen() {
                         { color: palette.onSurface, fontFamily: FONTS.brandBold },
                       ]}
                     >
+                      Submission Type
+                    </Text>
+                    <Text
+                      style={[
+                        styles.helperText,
+                        { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
+                      ]}
+                    >
+                      Choose how guests contribute. This choice is permanent after the wall launches.
+                    </Text>
+                    <View accessibilityRole="radiogroup" accessibilityLabel="Guest contribution type">
+                      <M3SegmentedButtons
+                        value={submissionType}
+                        onChange={changeSubmissionType}
+                        options={[
+                          { value: 'illustration', label: 'Illustration' },
+                          { value: 'textarea', label: 'Textarea' }
+                        ]}
+                      />
+                    </View>
+                    {submissionType === 'textarea' && <>
+                    <Text
+                      style={[
+                        styles.groupLabel,
+                        { color: palette.onSurface, fontFamily: FONTS.bodyBold },
+                      ]}
+                    >
+                      Review reveal style
+                    </Text>
+                    <View style={styles.revealOptions}>
+                      {REVIEW_ANIMATION_OPTIONS.map((option) => {
+                        const selected = reviewAnimation === option.value;
+                        return (
+                          <Pressable
+                            key={option.value}
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked: selected }}
+                            accessibilityLabel={`${option.label}. ${option.description}`}
+                            onPress={() => {
+                              setReviewAnimation(option.value);
+                              setPreviewMode('wall');
+                            }}
+                            style={[
+                              styles.revealOption,
+                              {
+                                borderColor: selected ? palette.primary : palette.outlineVariant,
+                                backgroundColor: selected
+                                  ? palette.secondaryContainer
+                                  : palette.surfaceContainerLowest,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.revealTitle,
+                                {
+                                  color: selected ? palette.onSecondaryContainer : palette.onSurface,
+                                  fontFamily: FONTS.bodyBold,
+                                },
+                              ]}
+                            >
+                              {option.label}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.revealDescription,
+                                { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
+                              ]}
+                            >
+                              {option.description}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    </>}
+                  </M3Card>
+
+                  <M3Card style={styles.card}>
+                    <Text
+                      style={[
+                        styles.sectionTitle,
+                        { color: palette.onSurface, fontFamily: FONTS.brandBold },
+                      ]}
+                    >
                       What Guests Fill Out
                     </Text>
                     <Text
@@ -741,7 +854,9 @@ export default function CreateWallScreen() {
                         { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
                       ]}
                     >
-                      Signature is always included. Tap any field to show or hide it on the kiosk.
+                      {submissionType === 'textarea'
+                        ? 'Review text is always included. Tap any field to show or hide it on the kiosk.'
+                        : 'Signature is always included. Tap any field to show or hide it on the kiosk.'}
                     </Text>
                     <SessionIntakeSection
                       fields={fieldsConfig}
@@ -882,7 +997,7 @@ export default function CreateWallScreen() {
                       />
                     ) : (
                       <M3Button
-                        title={creating ? 'Creating Session…' : 'Create Pledge Wall'}
+                        title={creating ? 'Creating Session…' : submissionType === 'textarea' ? 'Create Review Wall' : 'Create Pledge Wall'}
                         variant="filled"
                         loading={creating}
                         onPress={() => void handleCreate()}
@@ -1070,6 +1185,22 @@ const styles = StyleSheet.create({
   },
   fieldGroup: {
     gap: 8,
+  },
+  revealOptions: {
+    gap: 8,
+  },
+  revealOption: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    gap: 4,
+  },
+  revealTitle: {
+    fontSize: 13,
+  },
+  revealDescription: {
+    fontSize: 11,
+    lineHeight: 16,
   },
   groupLabel: {
     fontSize: 13,

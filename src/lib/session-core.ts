@@ -72,18 +72,19 @@ function createCore(store: typeof sessionStore, events: SessionEventBus, close =
       },
       getSessionCounts: store.getSessionCounts,
       async listPledges(sessionId: string) {
-        return (await store.listPledges(sessionId)).map(toPublicPledge);
+        const [session, pledges] = await Promise.all([store.getSession(sessionId), store.listPledges(sessionId)]);
+        return pledges.map(pledge => toPublicPledge(pledge, session?.show_pledge_names ?? false));
       },
       async getKeepsake(sessionId: string, pledgeId: string) {
         const [session, pledge] = await Promise.all([store.getSession(sessionId), store.getPledge(sessionId, pledgeId)]);
         if (!session || !pledge) return { status: 'missing' as const };
         if (!session.engagement_config.keepsake_enabled) return { status: 'disabled' as const };
         if (!isVisiblePledge(pledge)) return { status: 'hidden' as const };
-        return { status: 'available' as const, session: toPublicSession(session), pledge: toPublicPledge(pledge) };
+        return { status: 'available' as const, session: toPublicSession(session), pledge: toPublicPledge(pledge, session.show_pledge_names) };
       },
       async getVisiblePledge(sessionId: string, pledgeId: string) {
-        const pledge = await store.getPledge(sessionId, pledgeId);
-        return pledge && isVisiblePledge(pledge) ? toPublicPledge(pledge) : null;
+        const [session, pledge] = await Promise.all([store.getSession(sessionId), store.getPledge(sessionId, pledgeId)]);
+        return session && pledge && isVisiblePledge(pledge) ? toPublicPledge(pledge, session.show_pledge_names) : null;
       },
       async submitPledge(sessionId: string, payload: unknown) {
         const parsed = createPledgeSchema.safeParse(payload);
@@ -91,11 +92,11 @@ function createCore(store: typeof sessionStore, events: SessionEventBus, close =
         const result = await store.submitPledge(sessionId, parsed.data);
         if (result.status !== 'created') return result;
         const pledge = toPublicPledge(result.pledge);
-        events.publish(sessionId, { type: 'pledge:created', pledge });
-        return { status: 'created' as const, pledge };
+        events.publish(sessionId, { type: 'pledge:created', pledge }, undefined, result.showNames);
+        return { status: 'created' as const, pledge: toPublicPledge(pledge, result.showNames) };
       },
       subscribe(sessionId: string, listener: SessionListener) {
-        return events.subscribe(sessionId, (event, wasVisible) => {
+        return events.subscribe(sessionId, (event, wasVisible, showNames) => {
           if (event.type === 'stream:revoked') return;
           if (event.type === 'pledge:deleted' && !wasVisible) return;
           if ('pledge' in event && !isVisiblePledge(event.pledge)) {
@@ -104,7 +105,7 @@ function createCore(store: typeof sessionStore, events: SessionEventBus, close =
             }
             return;
           }
-          listener(event);
+          listener('pledge' in event ? { ...event, pledge: toPublicPledge(event.pledge, showNames ?? false) } : event);
         });
       },
       async verifyKioskPin(sessionId: string, attempt: string) {
@@ -142,9 +143,9 @@ function createCore(store: typeof sessionStore, events: SessionEventBus, close =
           const result = await store.updatePledge(sessionId, pledgeId, patch, access);
           if (!result) return null;
           const pledge = toPublicPledge(result.pledge);
-          events.publish(sessionId, { type: 'pledge:updated', pledge }, isVisiblePledge(result.previous));
+          events.publish(sessionId, { type: 'pledge:updated', pledge }, isVisiblePledge(result.previous), result.showNames);
           if (shouldSpotlightOnModerationUpdate(result.previous, pledge)) {
-            events.publish(sessionId, { type: 'pledge:spotlight', pledge });
+            events.publish(sessionId, { type: 'pledge:spotlight', pledge }, undefined, result.showNames);
           }
           return result.pledge;
         },
@@ -155,10 +156,11 @@ function createCore(store: typeof sessionStore, events: SessionEventBus, close =
           return true;
         },
         async spotlightPledge(pledgeId: string) {
-          if ((await authorize(sessionId, credentials)).status !== 'allowed') return false;
+          const authorization = await authorize(sessionId, credentials);
+          if (authorization.status !== 'allowed') return false;
           const pledge = await store.getPledge(sessionId, pledgeId);
           if (!pledge || !isVisiblePledge(pledge)) return false;
-          events.publish(sessionId, { type: 'pledge:spotlight', pledge: toPublicPledge(pledge) });
+          events.publish(sessionId, { type: 'pledge:spotlight', pledge: toPublicPledge(pledge) }, undefined, authorization.session.show_pledge_names);
           return true;
         },
         authorize: () => authorize(sessionId, credentials),

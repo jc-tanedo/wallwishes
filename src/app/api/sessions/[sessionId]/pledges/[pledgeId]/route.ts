@@ -22,7 +22,7 @@ async function handleGET(request: Request, context: RouteContext) {
 
 async function handlePATCH(request: Request, context: RouteContext) {
   const { sessionId, pledgeId } = await context.params;
-  const auth = await requireSessionAndAdmin(sessionId, request);
+  const auth = await requireSessionAndAdmin(sessionId, request, { moderate: true });
   if (auth.error) return auth.error;
 
   try {

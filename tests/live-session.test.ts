@@ -17,7 +17,7 @@ const pledge = (id: string, seq: string): PledgePublic => ({
   signature_svg: '', signature_strokes: { width: 1, height: 1, viewBox: '0 0 1 1', paths: [] },
   is_hidden: false, moderation_status: 'approved', created_at: '2026-01-01T00:00:00Z',
 });
-function fixture() {
+function fixture(initialSession = session, initialPledges: PledgePublic[] = []) {
   let event: (value: SSEEventPayload) => void = () => {};
   let onOpen = () => {};
   let now = 0;
@@ -26,7 +26,7 @@ function fixture() {
   const transport = {
     request: async (path: string, init?: RequestInit) => init?.method === 'POST'
       ? Response.json({}, { status: 429 })
-      : Response.json(path.endsWith('/pledges') ? { pledges: [] } : { session }),
+      : Response.json(path.endsWith('/pledges') ? { pledges: initialPledges } : { session: initialSession }),
     subscribe(_: string, handlers: { event: typeof event; open: () => void }) {
       event = handlers.event;
       onOpen = handlers.open;
@@ -61,6 +61,43 @@ function fixture() {
     },
   };
 }
+
+test('quiet review walls rotate existing visible reviews after the kiosk goes idle', async (t) => {
+  const reviewSession = toPublicSession({
+    ...createSessionSchema.parse({ submission_type: 'textarea' }),
+    id: session.id, created_at: '', updated_at: '', archived_at: null, showcase_background: null,
+  });
+  const first = { ...pledge('first-review', '1'), review_text: 'First review' };
+  const second = { ...pledge('second-review', '2'), review_text: 'Second review' };
+  const { ports, advance } = fixture(reviewSession, [first, second]);
+  const wall = createWallController(session.id, ports);
+  t.after(wall.start());
+  await wall.actions.resync();
+  wall.actions.setPaused(true);
+  advance(90_000);
+  assert.equal(wall.getSnapshot().spotlight.status, 'idle');
+  wall.actions.setPaused(false);
+  advance(45_000);
+  assert.equal(spotlightPledgeId(wall.getSnapshot().spotlight), first.id);
+});
+
+test('review spotlights stay open long enough to read long submissions', async (t) => {
+  const { ports, emit, advance } = fixture();
+  const wall = createWallController(session.id, ports);
+  t.after(wall.start());
+  const reviewSession = toPublicSession({
+    ...createSessionSchema.parse({ submission_type: 'textarea', spotlight_seconds: 5 }),
+    id: session.id, created_at: '', updated_at: '', archived_at: null, showcase_background: null,
+  });
+  await wall.actions.resync();
+  emit({ type: 'session:updated', session: reviewSession });
+  emit({ type: 'pledge:created', pledge: { ...pledge('review', '1'), review_text: 'An excellent experience. '.repeat(15), rating: 5 } });
+  advance(5000);
+  assert.equal(wall.getSnapshot().spotlight.status, 'spotlight');
+  advance(16000);
+  const spotlight = wall.getSnapshot().spotlight;
+  assert.equal(spotlight.status === 'spotlight' && spotlight.ready, true);
+});
 
 test('Wall models spotlight, landing, highlight, and idle as exclusive transitions', async (t) => {
   const { ports, emit, advance } = fixture();
@@ -201,6 +238,25 @@ test('Kiosk queues a rate-limited Pledge and pauses the receipt countdown', asyn
   assert.equal(kiosk.getSnapshot().submittedPledge, null);
 });
 
+test('offline review receipts preserve the review and rating without a signature', async (t) => {
+  const reviewSession = toPublicSession({
+    ...createSessionSchema.parse({ submission_type: 'textarea' }),
+    id: session.id, created_at: '', updated_at: '', archived_at: null, showcase_background: null,
+  });
+  const { ports } = fixture(reviewSession);
+  const queue = createMemoryQueueStorage();
+  const kiosk = createKioskController(session.id, ports, queue);
+  t.after(kiosk.start());
+  await kiosk.actions.resync();
+  await kiosk.actions.submit({ name: 'Guest', organization: null, email: null, phone: null, message: null, review_text: 'A wonderful visit', rating: 5, paths: [] });
+  const queued = await queue.getBySession(session.id);
+  assert.equal(kiosk.getSnapshot().submittedOffline, true);
+  assert.equal(queued[0].payload.review_text, 'A wonderful visit');
+  assert.equal(queued[0].payload.rating, 5);
+  assert.deepEqual(queued[0].payload.paths, []);
+  assert.deepEqual(kiosk.getSnapshot().submittedPledge?.signature_strokes.paths, []);
+});
+
 test('Keepsake reconnects and ignores a response after the screen closes', async () => {
   const { createKeepsakeController } = await import('@/lib/live-session/keepsake');
   const { ports, open } = fixture();
@@ -300,4 +356,84 @@ test('Admin controller tracks SSE connectionStatus across connecting, live, reco
 
   emit({ type: 'stream:revoked', reason: 'key-rotated' });
   assert.equal(admin.getSnapshot().access, 'revoked');
+});
+
+test('fresh reviews and requested replays take priority over an idle review', async (t) => {
+  const first = { ...pledge('first', '1'), review_text: 'First review' };
+  const last = { ...pledge('latest', '2'), review_text: 'Latest review' };
+  const { ports, emit, advance } = fixture({ ...session, submission_type: 'textarea' }, [first, last]);
+  const wall = createWallController(session.id, ports);
+  t.after(wall.start());
+  await wall.actions.resync();
+  advance(45_000);
+  assert.equal(spotlightPledgeId(wall.getSnapshot().spotlight), first.id);
+  wall.actions.replayLatest();
+  assert.equal(spotlightPledgeId(wall.getSnapshot().spotlight), last.id);
+  wall.actions.finishSpotlight(last.id, false);
+  advance(48_500);
+  emit({ type: 'pledge:created', pledge: { ...pledge('fresh', '3'), review_text: 'Fresh' } });
+  assert.equal(spotlightPledgeId(wall.getSnapshot().spotlight), 'fresh');
+});
+
+test('changing name visibility refreshes existing review tiles and the current spotlight immediately', async (t) => {
+  const hidden = { ...session, submission_type: 'textarea' as const, show_pledge_names: false };
+  const visible = { ...hidden, show_pledge_names: true };
+  const full = { ...pledge('review', '1'), name: 'Kim', review_text: 'Brilliant!' };
+  const { ports, emit } = fixture(hidden, [{ ...full, name: '' }]);
+  const wall = createWallController(session.id, ports);
+  t.after(wall.start());
+  await wall.actions.resync();
+  wall.actions.replayLatest();
+  const names = () => {
+    const { pledges, spotlight } = wall.getSnapshot();
+    assert.equal(spotlight.status, 'spotlight');
+    return [pledges[0].name, spotlight.pledge.name];
+  };
+  assert.deepEqual(names(), ['', '']);
+  ports.transport.request = fixture(visible, [full]).ports.transport.request;
+  emit({ type: 'session:updated', session: visible });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(names(), ['Kim', 'Kim']);
+  emit({ type: 'session:updated', session: hidden });
+  assert.deepEqual(names(), ['', '']);
+});
+
+test('offline review receipts hide names without discarding the organizer copy', async (t) => {
+  const hidden = { ...session, submission_type: 'textarea' as const, show_pledge_names: false };
+  const { ports } = fixture(hidden);
+  const queue = createMemoryQueueStorage();
+  const kiosk = createKioskController(session.id, ports, queue);
+  t.after(kiosk.start());
+  await kiosk.actions.resync();
+  kiosk.actions.setOnline(false);
+  await kiosk.actions.submit({ name: 'Kim', organization: null, email: null, phone: null,
+    message: null, review_text: 'Brilliant!', rating: 4, paths: [] });
+  assert.equal(kiosk.getSnapshot().submittedPledge?.name, '');
+  assert.equal((await queue.getBySession(session.id))[0].payload.name, 'Kim');
+});
+
+test('the active kiosk receipt follows live approval and withdrawal without restarting its countdown', async (t) => {
+  const { ports, emit, advance } = fixture({ ...session, require_moderation: true });
+  const approved = pledge('guest', '1');
+  const pending = { ...approved, is_hidden: true, moderation_status: 'pending' as const };
+  const request = ports.transport.request;
+  ports.transport.request = async (path, init) => init?.method === 'POST'
+    ? Response.json({ pledge: pending }, { status: 201 }) : request(path, init);
+  const kiosk = createKioskController(session.id, ports, createMemoryQueueStorage());
+  t.after(kiosk.start());
+  await kiosk.actions.resync();
+  await kiosk.actions.submit({ name: 'Guest', organization: null, email: null, phone: null, message: null, paths: ['M 1 1 L 2 2'] });
+  advance(1000);
+  emit({ type: 'pledge:updated', pledge: pledge('other', '2') });
+  assert.deepEqual(kiosk.getSnapshot().submittedPledge, pending);
+  emit({ type: 'pledge:updated', pledge: approved });
+  assert.deepEqual(kiosk.getSnapshot().submittedPledge, approved);
+  assert.equal(kiosk.getSnapshot().countdown, 4);
+  kiosk.actions.pauseCountdown(true);
+  emit({ type: 'pledge:deleted', pledgeId: approved.id });
+  assert.equal(kiosk.getSnapshot().countdownPaused, false);
+  assert.equal(kiosk.getSnapshot().submittedPledge, null);
+  advance(4000);
+  emit({ type: 'pledge:updated', pledge: approved });
+  assert.equal(kiosk.getSnapshot().submittedPledge, null);
 });

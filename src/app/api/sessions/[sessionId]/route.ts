@@ -1,12 +1,10 @@
 import { NextResponse } from 'next/server';
 import { requireSessionAndAdmin, readRouteJson, privateRoute } from '@/lib/route-guard';
 import { sessionCore } from '@/lib/session-core';
-import { archiveSessionSchema, updateSessionSchema } from '@/lib/types';
+import { sessionPatchSchema } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
-
-const sessionPatchSchema = updateSessionSchema.merge(archiveSessionSchema.partial());
 
 type RouteContext = { params: Promise<{ sessionId: string }> };
 

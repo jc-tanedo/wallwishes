@@ -1,4 +1,4 @@
-import { registerHooks } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -23,6 +23,18 @@ function resolveFileCandidate(basePath) {
 }
 
 registerHooks({
+  load(url, context, nextLoad) {
+    if (!url.startsWith('file:') || !url.endsWith('.tsx')) return nextLoad(url, context);
+    // Node strips TypeScript but needs JSX transformed to render components in tests.
+    const ts = createRequire(import.meta.url)('typescript');
+    const fileName = fileURLToPath(url);
+    const { outputText } = ts.transpileModule(fs.readFileSync(fileName, 'utf8'), {
+      fileName,
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    return { format: 'module', source: outputText, shortCircuit: true };
+  },
+
   resolve(specifier, context, nextResolve) {
     if (specifier === 'next/server') {
       return nextResolve('next/server.js', context);

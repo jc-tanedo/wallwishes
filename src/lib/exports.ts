@@ -8,22 +8,33 @@ import { PDFDocument } from 'pdf-lib';
 import QRCode from 'qrcode';
 import { buildStandaloneSignatureSvg } from './signature';
 import { escapeXml, fitSignatureSvg, truncateText } from './signature-vector';
+import { buildReviewSvg } from './review-svg';
 import { countSessionPledges, isVisiblePledge, type PledgeRecord, type SessionAdmin, type SessionPublic, type ThemeMode } from './types';
 import { computeCollagePlacements } from './engagement';
 import { getWallStyle, getWallStyleCardPresentation } from './wall-styles';
 import { computeWallGridGeometry } from './wall-layout';
 
-function resolveFontFiles(): string[] {
+function resolveFontFiles(svg: string): string[] {
   const candidates = [
     path.join(process.cwd(), 'assets', 'fonts', 'Roboto-Regular.ttf'),
     path.join(process.cwd(), 'assets', 'fonts', 'Roboto-Medium.ttf'),
     path.join(process.cwd(), 'assets', 'fonts', 'Roboto-Bold.ttf'),
   ];
+  // Resvg loads fonts for every image. Only parse large fallback fonts when needed.
+  if (/\p{Script=Han}|\p{Script=Hangul}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Bopomofo}|[\u3000-\u303f\uff01-\uffef]/u.test(svg)) {
+    candidates.push(path.join(process.cwd(), 'assets', 'fonts', 'NotoSansCJKsc-Regular.otf'));
+  }
+  if (/\p{Script=Arabic}/u.test(svg)) {
+    candidates.push(path.join(process.cwd(), 'assets', 'fonts', 'NotoSansArabic.ttf'));
+  }
+  if (/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(svg)) {
+    candidates.push(path.join(process.cwd(), 'assets', 'fonts', 'NotoEmoji.ttf'));
+  }
   return candidates.filter((p) => fs.existsSync(/*turbopackIgnore: true*/ p));
 }
 
 export function renderSvgToPng(svg: string, width: number): Buffer {
-  const fontFiles = resolveFontFiles();
+  const fontFiles = resolveFontFiles(svg);
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: width },
     font: {
@@ -63,6 +74,12 @@ function safeSlug(text: string): string {
   return cleaned || 'pledger';
 }
 
+function isReviewExport(session: SessionPublic | SessionAdmin | undefined, pledges: PledgeRecord[]): boolean {
+  return session?.submission_type === undefined
+    ? pledges.some(pledge => Boolean(pledge.review_text))
+    : session.submission_type === 'textarea';
+}
+
 export function buildSignatureFilenameBase(pledge: PledgeRecord, index: number): string {
   const num = String(index + 1).padStart(3, '0');
   const shortId = pledge.id.slice(0, 6);
@@ -77,7 +94,8 @@ export function formatPledgeStatus(
   return pledge.is_hidden ? 'Hidden' : 'Visible';
 }
 
-export function generateCsv(pledges: PledgeRecord[]): Buffer {
+export function generateCsv(pledges: PledgeRecord[], session?: SessionPublic | SessionAdmin): Buffer {
+  const hasReviews = isReviewExport(session, pledges);
   const headers = [
     'Index',
     'ID',
@@ -88,15 +106,13 @@ export function generateCsv(pledges: PledgeRecord[]): Buffer {
     'Message',
     'Status',
     'Submitted At',
-    'Signature SVG File',
-    'Signature SVG',
+    ...(hasReviews ? ['Review SVG File', 'Review', 'Rating'] : ['Signature SVG File', 'Signature SVG']),
   ];
 
   const lines: string[] = [headers.map(escapeCsvCell).join(',')];
 
   pledges.forEach((p, idx) => {
     const fileBase = buildSignatureFilenameBase(p, idx);
-    const svgStandalone = buildStandaloneSignatureSvg(p.signature_strokes);
     lines.push(
       [
         idx + 1,
@@ -108,8 +124,9 @@ export function generateCsv(pledges: PledgeRecord[]): Buffer {
         p.message ?? '',
         formatPledgeStatus(p),
         p.created_at,
-        `signatures/svg/${fileBase}.svg`,
-        svgStandalone,
+        ...(hasReviews
+          ? [`reviews/svg/${fileBase}.svg`, p.review_text ?? '', p.rating ?? '']
+          : [`signatures/svg/${fileBase}.svg`, buildStandaloneSignatureSvg(p.signature_strokes)]),
       ]
         .map(escapeCsvCell)
         .join(',')
@@ -129,7 +146,9 @@ export async function generateExcel(
   workbook.creator = 'WallWishes';
   workbook.created = new Date();
 
-  const sheet = workbook.addWorksheet('Pledges', {
+  const hasReviews = isReviewExport(session, pledges);
+  const label = hasReviews ? 'Reviews' : 'Pledges';
+  const sheet = workbook.addWorksheet(label, {
     views: [{ state: 'frozen', ySplit: 1 }],
   });
 
@@ -140,12 +159,16 @@ export async function generateExcel(
     { header: 'Email', key: 'email', width: 28 },
     { header: 'Phone', key: 'phone', width: 18 },
     { header: 'Message', key: 'message', width: 38 },
+    ...(hasReviews ? [
+      { header: 'Review', key: 'review_text', width: 48 },
+      { header: 'Rating', key: 'rating', width: 10 },
+    ] : []),
     { header: 'Status', key: 'status', width: 12 },
     { header: 'Submitted At', key: 'created_at', width: 24 },
   ];
 
   if (options.embedSignatures) {
-    columns.push({ header: 'Signature', key: 'signature', width: 32 });
+    columns.push({ header: hasReviews ? 'Review Card' : 'Signature', key: 'signature', width: 32 });
   }
 
   sheet.columns = columns;
@@ -172,6 +195,7 @@ export async function generateExcel(
       email: p.email ?? '',
       phone: p.phone ?? '',
       message: p.message ?? '',
+      ...(hasReviews ? { review_text: p.review_text ?? '', rating: p.rating ?? '' } : {}),
       status: formatPledgeStatus(p),
       created_at: new Date(p.created_at).toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
     });
@@ -180,7 +204,9 @@ export async function generateExcel(
 
     if (options.embedSignatures) {
       row.height = 66;
-      const svgStandalone = buildStandaloneSignatureSvg(p.signature_strokes);
+      const svgStandalone = hasReviews
+        ? buildReviewSvg(p.review_text ?? '', p.rating, { width: 800, height: 320 })
+        : buildStandaloneSignatureSvg(p.signature_strokes);
       const pngBuffer = renderSvgToPng(svgStandalone, 340);
       const imageId = workbook.addImage({
         buffer: pngBuffer as unknown as ExcelJS.Buffer,
@@ -188,7 +214,7 @@ export async function generateExcel(
       });
       // `row` in addImage anchor is 0-based (header is 0, first data row is 1)
       sheet.addImage(imageId, {
-        tl: { col: 8.08, row: idx + 1 + 0.08 },
+        tl: { col: columns.findIndex((column) => column.key === 'signature') + 0.08, row: idx + 1 + 0.08 },
         ext: { width: 185, height: 56 },
         editAs: 'oneCell',
       });
@@ -210,13 +236,13 @@ export async function generateExcel(
     { prop: 'Session ID', val: session.id },
     { prop: 'Event Title', val: session.title },
     { prop: 'Subtitle', val: session.subtitle },
-    { prop: 'Pledge Statement', val: session.pledge_statement },
+    { prop: hasReviews ? 'Review Prompt' : 'Pledge Statement', val: session.pledge_statement },
     { prop: 'Theme Seed Color', val: session.seed_color },
     { prop: 'Default Theme', val: session.default_theme },
-    { prop: 'Total Pledges', val: counts.total },
-    { prop: 'Visible Pledges', val: counts.visible },
-    { prop: 'Pending Pledges', val: counts.pending },
-    { prop: 'Hidden Pledges', val: counts.hidden },
+    { prop: `Total ${label}`, val: counts.total },
+    { prop: `Visible ${label}`, val: counts.visible },
+    { prop: `Pending ${label}`, val: counts.pending },
+    { prop: `Hidden ${label}`, val: counts.hidden },
     { prop: 'Exported At', val: new Date().toISOString() },
   ]);
 
@@ -229,10 +255,11 @@ export async function generateZipBundle(
   pledges: PledgeRecord[]
 ): Promise<Buffer> {
   const zip = new JSZip();
-
-  zip.file('pledges.csv', generateCsv(pledges));
+  const hasReviews = isReviewExport(session, pledges);
+  const folder = hasReviews ? 'reviews' : 'signatures';
+  zip.file(hasReviews ? 'reviews.csv' : 'pledges.csv', generateCsv(pledges, session));
   zip.file(
-    'pledges-with-signatures.xlsx',
+    hasReviews ? 'reviews-with-art.xlsx' : 'pledges-with-signatures.xlsx',
     await generateExcel(session, pledges, { embedSignatures: true })
   );
 
@@ -261,11 +288,12 @@ export async function generateZipBundle(
             email: p.email,
             phone: p.phone,
             message: p.message,
+            ...(hasReviews ? { review_text: p.review_text, rating: p.rating ?? null } : {}),
             is_hidden: p.is_hidden,
             moderation_status: p.moderation_status,
             created_at: p.created_at,
-            svg_file: `signatures/svg/${base}.svg`,
-            png_file: `signatures/png/${base}.png`,
+            svg_file: `${folder}/svg/${base}.svg`,
+            png_file: `${folder}/png/${base}.png`,
           };
         }),
       },
@@ -274,15 +302,17 @@ export async function generateZipBundle(
     )
   );
 
-  const svgFolder = zip.folder('signatures/svg');
-  const pngFolder = zip.folder('signatures/png');
+  const svgFolder = zip.folder(`${folder}/svg`);
+  const pngFolder = zip.folder(`${folder}/png`);
 
   for (let idx = 0; idx < pledges.length; idx++) {
     const p = pledges[idx];
     const base = buildSignatureFilenameBase(p, idx);
-    const svgStandalone = buildStandaloneSignatureSvg(p.signature_strokes);
-    svgFolder?.file(`${base}.svg`, svgStandalone);
-    pngFolder?.file(`${base}.png`, renderSvgToPng(svgStandalone, 640));
+    const svg = hasReviews
+      ? buildReviewSvg(p.review_text ?? '', p.rating)
+      : buildStandaloneSignatureSvg(p.signature_strokes);
+    svgFolder?.file(`${base}.svg`, svg);
+    pngFolder?.file(`${base}.png`, renderSvgToPng(svg, 640));
   }
 
   return zip.generateAsync({
@@ -405,7 +435,8 @@ export function generateWallPosterSvg(
       );
     }
 
-    const badgeText = `${visiblePledges.length} ${visiblePledges.length === 1 ? 'Pledge' : 'Pledges'}`;
+    const submissionLabel = session.submission_type === 'textarea' ? 'Review' : 'Pledge';
+    const badgeText = `${visiblePledges.length} ${visiblePledges.length === 1 ? submissionLabel : `${submissionLabel}s`}`;
     parts.push(
       `  <rect x="${width - 252}" y="54" width="188" height="56" rx="28" fill="${accentColor}" />`,
       `  <text x="${width - 158}" y="90" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="700" font-size="22" fill="${accentText}">${escapeXml(badgeText)}</text>`
@@ -415,7 +446,7 @@ export function generateWallPosterSvg(
   if (visiblePledges.length === 0) {
     const emptyY = headerHeight + Math.round((height - headerHeight - footerHeight) / 2);
     parts.push(
-      `  <text x="${width / 2}" y="${emptyY}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="500" font-size="28" fill="${emptyTextColor}">No visible pledges recorded in this session yet.</text>`
+      `  <text x="${width / 2}" y="${emptyY}" text-anchor="middle" font-family="Roboto, sans-serif" font-weight="500" font-size="28" fill="${emptyTextColor}">No visible ${session.submission_type === 'textarea' ? 'reviews' : 'pledges'} recorded in this session yet.</text>`
     );
   } else {
     const cells = visiblePledges.map((pledge, index) => ({ pledge, index, placement: undefined as ReturnType<typeof computeCollagePlacements>[number] | undefined }));
@@ -482,9 +513,9 @@ export function generateWallPosterSvg(
         sigInk = '#111827';
       }
 
-      parts.push(fitSignatureSvg(pledge.signature_strokes, {
-        x: sigBoxX, y: sigBoxY, width: sigBoxW, height: sigBoxH,
-      }, sigInk));
+      parts.push(session.submission_type === 'textarea'
+        ? buildReviewSvg(pledge.review_text ?? '', pledge.rating, { x: sigBoxX, y: sigBoxY, width: sigBoxW, height: sigBoxH, inkColor: sigInk, compact: true })
+        : fitSignatureSvg(pledge.signature_strokes, { x: sigBoxX, y: sigBoxY, width: sigBoxW, height: sigBoxH }, sigInk));
 
       if (!styleSpec && !session.floating_signatures && hasLabel) {
         const lineY = cellY + 184;
@@ -551,7 +582,7 @@ export async function generateWallPosterPdf(
   }
 
   const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(`${session.title} — Pledge Wall`);
+  pdfDoc.setTitle(`${session.title} — ${session.submission_type === 'textarea' ? 'Review Wall' : 'Pledge Wall'}`);
   pdfDoc.setCreator('WallWishes');
 
   for (const chunk of chunks) {
@@ -582,7 +613,7 @@ const exportFormats = {
   csv: {
     contentType: 'text/csv; charset=utf-8',
     suffix: () => 'pledges.csv',
-    render: ({ pledges }: ExportInput) => generateCsv(pledges),
+    render: ({ session, pledges }: ExportInput) => generateCsv(pledges, session),
   },
   xlsx: {
     contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -692,9 +723,12 @@ export async function buildSessionExport(
   if (!Object.hasOwn(exportFormats, format)) return null;
   const { contentType, suffix, render } = exportFormats[format as keyof typeof exportFormats];
   const slug = session.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  const exportSuffix = session.submission_type === 'textarea'
+    ? suffix(theme).replace('pledges-with-signatures', 'reviews-with-art').replace('pledges', 'reviews')
+    : suffix(theme);
   return {
     contentType,
-    filename: `${slug || 'wallwishes'}-${session.id}-${suffix(theme)}`,
+    filename: `${slug || 'wallwishes'}-${session.id}-${exportSuffix}`,
     data: await render({ session, pledges, theme }),
   };
 }

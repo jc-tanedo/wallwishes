@@ -1,3 +1,6 @@
+import { createOrganizerClient } from '@/lib/organizer-client';
+import { PATCH as pledgePATCH } from '@/app/api/sessions/[sessionId]/pledges/[pledgeId]/route';
+import { POST as spotlightPOST } from '@/app/api/sessions/[sessionId]/pledges/[pledgeId]/spotlight/route';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { describe, it } from 'node:test';
@@ -284,6 +287,7 @@ describe('Health endpoint capabilities', () => {
         bearerDashboardAuth: true,
         headerAdminSse: true,
         accessCardExport: true,
+        reviewWalls: true,
       },
     });
 
@@ -302,6 +306,7 @@ describe('Health endpoint capabilities', () => {
         bearerDashboardAuth: true,
         headerAdminSse: true,
         accessCardExport: true,
+        reviewWalls: true,
       },
     });
   });
@@ -392,4 +397,40 @@ describe('Admin SSE token auth & key rotation revocation', () => {
     assert.equal(superRes.status, 200);
     ac2.abort();
   });
+});
+
+it('legacy organizers can moderate illustrations but cannot publish unseen reviews', async (t) => {
+  const core = await createTestSessionCore();
+  t.after(() => core.close());
+  t.mock.method(sessionCore, 'admin', core.admin);
+  for (const submission_type of ['illustration', 'textarea'] as const) {
+    const { session, adminToken } = await core.createSession({ title: 'Moderated', submission_type, require_moderation: true });
+    const data = submission_type === 'textarea' ? { review_text: 'Wonderful' } : { paths: ['M 1 1 L 2 2'] };
+    const result = await core.public.submitPledge(session.id, { name: 'Guest', ...data });
+    assert.equal(result.status, 'created');
+    const id = result.pledge.id;
+    const context = { params: Promise.resolve({ sessionId: session.id, pledgeId: id }) };
+    const send = async (path: string, init?: RequestInit) => {
+      const request = new Request('https://wall.test' + path, init);
+      return path.endsWith('/spotlight') ? spotlightPOST(request, context) : pledgePATCH(request, context);
+    };
+    const legacy = createOrganizerClient(session.id, adminToken, (path, init) => {
+      const headers = { 'x-admin-token': adminToken, 'content-type': 'application/json' };
+      return send(path, { ...init, headers });
+    });
+    const approve = { moderation_status: 'approved' } as const;
+    if (submission_type === 'illustration') {
+      await legacy.updatePledge(id, approve);
+      await legacy.spotlight(id);
+    } else {
+      await assert.rejects(legacy.updatePledge(id, approve), /upgrade/i);
+      await assert.rejects(legacy.updatePledge(id, { is_hidden: false }), /upgrade/i);
+      assert.deepEqual(await core.public.listPledges(session.id), []);
+      const current = createOrganizerClient(session.id, adminToken, send);
+      await current.updatePledge(id, approve);
+      await assert.rejects(legacy.spotlight(id), /upgrade/i);
+      await current.spotlight(id);
+    }
+    assert.equal((await core.public.listPledges(session.id)).length, 1);
+  }
 });

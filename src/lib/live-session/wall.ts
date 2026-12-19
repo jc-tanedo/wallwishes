@@ -1,11 +1,12 @@
 import { computeCollagePlacements, computeMilestoneThresholds, detectCrossedMilestone, type MilestoneEvent } from '../engagement';
-import { isVisiblePledge, type PledgePublic, type SessionPublic, type ThemeMode } from '../types';
+import { buildReviewReveal } from '../review-reveal';
+import { isVisiblePledge, toPublicPledge, type PledgePublic, type SessionPublic, type ThemeMode } from '../types';
 import { computeWallGridGeometry } from '../wall-layout';
 import { liveSession, responseData, screenState, sessionAppearance, type ConnectionStatus, type ScreenPorts } from './runtime';
 
 export type SpotlightState =
   | { status: 'idle' }
-  | { status: 'spotlight'; pledge: PledgePublic; ready: boolean }
+  | { status: 'spotlight'; pledge: PledgePublic; ready: boolean; idleReview?: boolean }
   | { status: 'landing'; pledgeId: string }
   | { status: 'highlight'; pledgeId: string };
 
@@ -40,6 +41,7 @@ export function createWallController(id: string, ports: ScreenPorts) {
   const celebrated = new Set<number>();
   let initialized = false;
   let pageInterval = 0;
+  let reviewIdleIndex = -1;
 
   function schedulePage() {
     const { session, pledges, paused, spotlight } = state.getSnapshot();
@@ -73,18 +75,39 @@ export function createWallController(id: string, ports: ScreenPorts) {
     }
   }
 
-  function selectSpotlight() {
+  function scheduleReviewIdle() {
+    const current = state.getSnapshot();
+    if (current.paused || current.session?.submission_type !== 'textarea' || current.spotlight.status !== 'idle' || !current.pledges.length) {
+      state.cancel('review-idle');
+      return;
+    }
+    if (state.hasTimer('review-idle')) return;
+    state.timer('review-idle', 45_000, () => {
+      const { pledges } = state.getSnapshot();
+      if (!pledges.length) return;
+      reviewIdleIndex = (reviewIdleIndex + 1) % pledges.length;
+      queue.push(pledges[reviewIdleIndex].id);
+      selectSpotlight(true);
+    });
+  }
+
+  function selectSpotlight(idleReview = false) {
     const { spotlight, pledges, session } = state.getSnapshot();
-    if (isSpotlightBlocking(spotlight)) return;
+    const interruptIdle = spotlight.status === 'spotlight' && spotlight.idleReview && queue.length > 0;
+    if (isSpotlightBlocking(spotlight) && !interruptIdle) return;
     while (queue.length) {
+      state.cancel('review-idle');
       const next = queue.shift();
       const index = pledges.findIndex((pledge) => pledge.id === next);
       if (index < 0) continue;
       const { perPage } = computeWallGridGeometry(pledges.length, session);
       state.cancel('highlight');
       const selected = pledges[index];
-      state.set({ spotlight: { status: 'spotlight', pledge: selected, ready: false }, page: Math.floor(index / perPage) });
-      state.timer('spotlight', (session?.spotlight_seconds ?? 5) * 1000, () => {
+      state.set({ spotlight: { status: 'spotlight', pledge: selected, ready: false, ...(idleReview && { idleReview }) }, page: Math.floor(index / perPage) });
+      const spotlightSeconds = session?.submission_type === 'textarea'
+        ? buildReviewReveal(selected.review_text ?? '', session.review_animation ?? 'living-typography', session.spotlight_seconds ?? 5).duration
+        : session?.spotlight_seconds ?? 5;
+      state.timer('spotlight', spotlightSeconds * 1000, () => {
         const current = state.getSnapshot().spotlight;
         if (current.status === 'spotlight' && current.pledge.id === selected.id) {
           state.set({ spotlight: { ...current, ready: true } });
@@ -93,14 +116,18 @@ export function createWallController(id: string, ports: ScreenPorts) {
       break;
     }
     schedulePage();
+    scheduleReviewIdle();
   }
 
   function reconcile(pledges: PledgePublic[], session: SessionPublic | null = state.getSnapshot().session) {
     const previous = state.getSnapshot();
     pledges = pledges.filter(isVisiblePledge).sort(comparePledgesByOrder);
+    if (session?.submission_type === 'textarea' && !session.show_pledge_names) {
+      pledges = pledges.map(pledge => pledge.name ? toPublicPledge(pledge, false) : pledge);
+    }
     const ids = new Set(pledges.map((pledge) => pledge.id));
     const priorSpotlight = previous.spotlight;
-    const spotlight = priorSpotlight.status === 'spotlight' && !ids.has(priorSpotlight.pledge.id)
+    let spotlight = priorSpotlight.status === 'spotlight' && !ids.has(priorSpotlight.pledge.id)
       ? IDLE_SPOTLIGHT
       : priorSpotlight.status === 'landing' && !ids.has(priorSpotlight.pledgeId)
         ? IDLE_SPOTLIGHT
@@ -112,6 +139,9 @@ export function createWallController(id: string, ports: ScreenPorts) {
     const grid = computeWallGridGeometry(pledges.length, session);
     const activePledge = spotlight.status === 'spotlight' ? spotlight.pledge : null;
     const activeIndex = activePledge ? pledges.findIndex((pledge) => pledge.id === activePledge.id) : -1;
+    if (spotlight.status === 'spotlight' && activeIndex >= 0 && session?.submission_type === 'textarea') {
+      spotlight = { ...spotlight, pledge: pledges[activeIndex] };
+    }
     const page = spotlight.status === 'landing' ? previous.page : activeIndex >= 0 ? Math.floor(activeIndex / grid.perPage) : Math.min(previous.page, grid.totalPages - 1);
     state.set({ session, pledges, page, spotlight });
     if (session) {
@@ -169,7 +199,9 @@ export function createWallController(id: string, ports: ScreenPorts) {
         sync.invalidate();
         reconcile(pledges, event.session);
         state.set({ theme: appearance.resolve(event.session.default_theme) });
-        if (!session) void sync.resync();
+        // Previously hidden names are absent from public records until fetched again.
+        if (!session || (event.session.submission_type === 'textarea' &&
+          !session.show_pledge_names && event.session.show_pledge_names)) void sync.resync();
       } else if (event.type === 'pledge:deleted') {
         sync.invalidate();
         reconcile(pledges.filter((pledge) => pledge.id !== event.pledgeId));
@@ -190,7 +222,10 @@ export function createWallController(id: string, ports: ScreenPorts) {
     state.set({ spotlight: { status: 'highlight', pledgeId: id } });
     state.timer('highlight', 3500, () => {
       const current = state.getSnapshot().spotlight;
-      if (current.status === 'highlight' && current.pledgeId === id) state.set({ spotlight: IDLE_SPOTLIGHT });
+      if (current.status === 'highlight' && current.pledgeId === id) {
+        state.set({ spotlight: IDLE_SPOTLIGHT });
+        selectSpotlight();
+      }
     });
   }
   const actions = {
@@ -213,6 +248,8 @@ export function createWallController(id: string, ports: ScreenPorts) {
       state.set({ paused });
       schedulePage();
       scheduleTicker();
+      if (paused) state.cancel('review-idle');
+      else scheduleReviewIdle();
     },
     finishSpotlight(id: string, animate: boolean) {
       const current = state.getSnapshot().spotlight;

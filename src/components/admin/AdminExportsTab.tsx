@@ -6,10 +6,12 @@ import { Download, FileArchive, FileSpreadsheet, FileText, Image as ImageIcon, M
 import { downloadAttachment } from '@/lib/download-attachment';
 import { createOrganizerClient, OrganizerRequestError } from '@/lib/organizer-client';
 import { type ThemeMode } from '@/lib/types';
+import type { SubmissionType } from '@/lib/review';
 
-export function AdminExportsTab({ organizer, defaultTheme, counts }: {
+export function AdminExportsTab({ organizer, defaultTheme, submissionType = 'illustration', counts }: {
   organizer: ReturnType<typeof createOrganizerClient>;
   defaultTheme: ThemeMode;
+  submissionType?: SubmissionType;
   counts: { total: number; visible: number };
 }) {
   const { show } = useSnackbar();
@@ -43,8 +45,8 @@ export function AdminExportsTab({ organizer, defaultTheme, counts }: {
             <span>CSV Spreadsheet (.csv)</span>
           </div>
           <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
-            UTF-8 spreadsheet of all {counts.total} pledges including contact fields,
-            status, timestamps, and inline SVG markup.
+            UTF-8 spreadsheet of all {counts.total} submissions including contact fields,
+            status, timestamps, {submissionType === 'textarea' ? 'review text, and rating' : 'and signature artwork'}.
           </p>
         </div>
         <Button
@@ -87,8 +89,8 @@ export function AdminExportsTab({ organizer, defaultTheme, counts }: {
             startIcon={<ImageIcon className="h-4 w-4" />}
           >
             {downloadingFormat === 'xlsx-images'
-              ? 'Rendering Signatures…'
-              : 'With Embedded Signatures (.xlsx)'}
+              ? submissionType === 'textarea' ? 'Rendering Reviews…' : 'Rendering Signatures…'
+              : `With Embedded ${submissionType === 'textarea' ? 'Reviews' : 'Signatures'} (.xlsx)`}
           </Button>
         </div>
       </Card>
@@ -100,10 +102,10 @@ export function AdminExportsTab({ organizer, defaultTheme, counts }: {
             <span>Complete Archive Bundle (.zip)</span>
           </div>
           <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
-            Everything in one download: CSV, Excel with embedded signatures,{' '}
+            Everything in one download: CSV, Excel with embedded {submissionType === 'textarea' ? 'reviews' : 'signatures'},{' '}
             <span className="font-mono">session-info.json</span>, plus individual{' '}
             <span className="font-mono">SVG</span> and <span className="font-mono">PNG</span>{' '}
-            files for every signature.
+            art files for every submission.
           </p>
         </div>
         <Button
@@ -122,7 +124,7 @@ export function AdminExportsTab({ organizer, defaultTheme, counts }: {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-brand text-lg font-bold">
               <Monitor className="h-5 w-5 text-[var(--md-sys-color-primary)]" />
-              <span>Pledge Wall Poster Snapshot</span>
+              <span>{submissionType === 'textarea' ? 'Review Wall Poster Snapshot' : 'Pledge Wall Poster Snapshot'}</span>
             </div>
             <ButtonGroup
               variant="connected"

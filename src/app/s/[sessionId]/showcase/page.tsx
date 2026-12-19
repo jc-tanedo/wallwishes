@@ -21,6 +21,8 @@ import { useParams } from 'next/navigation';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import QRCode from 'qrcode';
 import { AnimatedSignature } from '@/components/AnimatedSignature';
+import { ReviewCard, ReviewReveal } from '@/components/ReviewReveal';
+import { buildReviewReveal, nextReviewScrollTop } from '@/lib/review-reveal';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ShowcaseBackgroundLayer } from '@/components/ShowcaseBackgroundLayer';
 import { computeGoalProgress } from '@/lib/engagement';
@@ -30,6 +32,13 @@ import { wallCollagePage, isSpotlightBlocking } from '@/lib/live-session/wall';
 import { computeWallGridGeometry } from '@/lib/wall-layout';
 import type { PledgePublic } from '@/lib/types';
 import { buildPublicUrl } from '@/lib/url';
+
+function measureReview(element: HTMLElement | null | undefined) {
+  if (!element) return null;
+  const rect = element.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, ink: getComputedStyle(element).color };
+}
 
 function measureSignature(container: HTMLElement | null | undefined) {
   const svg = container?.querySelector('svg');
@@ -134,17 +143,36 @@ export default function ShowcaseWallPage() {
     [landing, pledges.length, session]);
   const { cols, rows, pledgeCount } = grid;
   const perPage = cols * rows;
-  const spotlightSeconds = session?.spotlight_seconds ?? 5;
+  const spotlightSeconds = activeSpotlight?.review_text && session?.submission_type === 'textarea'
+    ? buildReviewReveal(activeSpotlight.review_text, session.review_animation ?? 'living-typography', session.spotlight_seconds ?? 5).duration
+    : session?.spotlight_seconds ?? 5;
   const spotlightInProgress = isSpotlightBlocking(spotlight);
 
   useLayoutEffect(() => {
     if (!activeSpotlight || !spotlightReady) return;
-    const selector = `[data-signature-id="${CSS.escape(activeSpotlight.id)}"]`;
-    const from = reduceMotion ? null : measureSignature(spotlightSignatureRef.current);
-    const to = from ? measureSignature(gridRef.current?.querySelector<HTMLElement>(selector)) : null;
-    if (from && to) setLandingMeasurement({ pledge: activeSpotlight, from, to, grid });
-    finishSpotlight(activeSpotlight.id, Boolean(from && to));
-  }, [activeSpotlight, spotlightReady, reduceMotion, grid, finishSpotlight]);
+    const reviewMode = session?.submission_type === 'textarea';
+    const selector = `[data-${reviewMode ? 'review' : 'signature'}-id="${CSS.escape(activeSpotlight.id)}"]`;
+    const viewport = spotlightSignatureRef.current;
+    let pageTimer: ReturnType<typeof setTimeout>;
+    function advance() {
+      if (reviewMode && viewport) {
+        const top = nextReviewScrollTop(viewport.scrollTop, viewport.clientHeight, viewport.scrollHeight);
+        if (top !== null) {
+          viewport.scrollTop = top;
+          pageTimer = setTimeout(advance, 3500);
+          return;
+        }
+      }
+      const from = reduceMotion ? null : reviewMode ? measureReview(viewport) : measureSignature(viewport);
+      const target = gridRef.current?.querySelector<HTMLElement>(selector);
+      const to = from ? reviewMode ? measureReview(target) : measureSignature(target) : null;
+      if (from && to) setLandingMeasurement({ pledge, from, to, grid });
+      finishSpotlight(pledge.id, Boolean(from && to));
+    }
+    const pledge = activeSpotlight;
+    advance();
+    return () => clearTimeout(pageTimer);
+  }, [activeSpotlight, spotlightReady, reduceMotion, grid, finishSpotlight, session?.submission_type]);
 
   const totalPages = Math.max(1, Math.ceil(pledgeCount / perPage));
   const safePage = Math.min(currentPage, totalPages - 1);
@@ -181,7 +209,7 @@ export default function ShowcaseWallPage() {
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-4">
         <LoadingIndicator size={64} />
         <p className="text-base font-medium text-[var(--md-sys-color-on-surface-variant)]">
-          Connecting to Pledge Wall…
+          Connecting to wall…
         </p>
       </div>
     );
@@ -207,6 +235,7 @@ export default function ShowcaseWallPage() {
     engagement_config: engagementConfig,
   } = session;
 
+  const reviewMode = session.submission_type === 'textarea';
   const isCollageLayout = engagementConfig.wall_layout === 'collage';
   const wallStyle = engagementConfig.wall_style ?? 'classic';
   const styleSpec = getWallStyle(wallStyle);
@@ -273,7 +302,7 @@ export default function ShowcaseWallPage() {
                   {pledges.length}
                 </span>
                 <span className="text-xs font-medium uppercase tracking-wider opacity-90 sm:text-sm">
-                  {pledges.length === 1 ? 'Pledge' : 'Pledges'}
+                  {session?.submission_type === 'textarea' ? pledges.length === 1 ? 'Review' : 'Reviews' : pledges.length === 1 ? 'Pledge' : 'Pledges'}
                 </span>
               </div>
             </div>
@@ -281,7 +310,7 @@ export default function ShowcaseWallPage() {
         </header>
       )}
 
-      {/* Main Signature Grid Wall */}
+      {/* Main submission wall */}
       <main
         className="relative flex min-h-0 flex-1 flex-col px-5 py-5 sm:px-10 sm:py-7"
         style={styleSpec ? { background: styleSpec.boardBackground } : undefined}
@@ -321,14 +350,15 @@ export default function ShowcaseWallPage() {
               style={styleSpec ? { color: styleSpec.boardTextColor } : undefined}
               className="font-brand text-2xl font-bold sm:text-3xl"
             >
-              Waiting for the first pledge…
+              {session?.submission_type === 'textarea' ? 'Waiting for the first review…' : 'Waiting for the first pledge…'}
             </h2>
             <p
               style={styleSpec ? { color: styleSpec.boardSubTextColor } : undefined}
               className="max-w-lg text-sm text-[var(--md-sys-color-on-surface-variant)] sm:text-base"
             >
-              As soon as guests sign at the kiosk, their signature will spotlight here and join the
-              wall.
+              {session?.submission_type === 'textarea'
+                ? 'As soon as guests share a review, it will spotlight here and join the wall.'
+                : 'As soon as guests sign at the kiosk, their signature will spotlight here and join the wall.'}
             </p>
           </div>
         ) : (
@@ -453,32 +483,17 @@ export default function ShowcaseWallPage() {
                       ].filter(Boolean).join(' ')}
                     >
                       {styleSpec && isNew && <WallOverlayLayer effect={styleAnim.overlayEffect} />}
-                      <div
-                        data-signature-id={pledge.id}
-                        style={cardStyle ? { padding: cardStyle.sigPadding } : undefined}
-                        className={[
-                          'flex min-h-0 flex-1 items-center justify-center overflow-hidden',
-                          !styleSpec && 'p-2',
-                          !floatingSignatures && 'rounded-2xl bg-white shadow-xs ring-1 ring-black/5',
-                        ].filter(Boolean).join(' ')}
-                      >
-                        <AnimatedSignature
-                          strokeData={pledge.signature_strokes}
-                          inkColor={
-                            styleSpec
-                              ? cardStyle?.inkColor
-                              : floatingSignatures
-                                ? 'var(--md-sys-color-on-surface)'
-                                : '#111827'
-                          }
-                          className={[
-                            'h-full max-h-full w-full',
-                            isLandingOrSpotlit && 'opacity-0',
-                          ].filter(Boolean).join(' ')}
-                        />
-                      </div>
+                      {session?.submission_type === 'textarea' ? (
+                        <div data-review-id={pledge.id} className={['min-h-0 flex-1 overflow-hidden', isLandingOrSpotlit && 'opacity-0'].filter(Boolean).join(' ')}>
+                          <ReviewCard compact text={pledge.review_text ?? ''} rating={pledge.rating} name={displayName || null} organization={pledge.organization} cardStyle={cardStyle ? { background: cardStyle.background, color: cardStyle.nameColor } : undefined} className={['h-full border-0 p-3 shadow-none', styleSpec ? 'bg-transparent text-inherit' : 'bg-transparent text-[var(--md-sys-color-on-surface)]'].join(' ')} />
+                        </div>
+                      ) : (
+                        <div data-signature-id={pledge.id} style={cardStyle ? { padding: cardStyle.sigPadding } : undefined} className={['flex min-h-0 flex-1 items-center justify-center overflow-hidden', !styleSpec && 'p-2', !floatingSignatures && 'rounded-2xl bg-white shadow-xs ring-1 ring-black/5'].filter(Boolean).join(' ')}>
+                          <AnimatedSignature strokeData={pledge.signature_strokes} inkColor={styleSpec ? cardStyle?.inkColor : floatingSignatures ? 'var(--md-sys-color-on-surface)' : '#111827'} className={['h-full max-h-full w-full', isLandingOrSpotlit && 'opacity-0'].filter(Boolean).join(' ')} />
+                        </div>
+                      )}
 
-                      {(displayName || pledge.organization) && (
+                      {!reviewMode && (displayName || pledge.organization) && (
                         <div
                           style={cardStyle ? { padding: cardStyle.labelPadding } : undefined}
                           className={
@@ -568,11 +583,11 @@ export default function ShowcaseWallPage() {
           <div className="absolute bottom-6 right-6 z-20 flex items-center gap-3 rounded-3xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)]/95 p-3 shadow-xl backdrop-blur-md">
             <img
               src={kioskQrUrl}
-              alt="Scan to take the pledge"
+              alt={reviewMode ? 'Scan to leave a review' : 'Scan to take the pledge'}
               className="h-24 w-24 rounded-xl bg-white p-1"
             />
             <div className="pr-2">
-              <div className="font-brand text-sm font-bold">Scan to Pledge</div>
+              <div className="font-brand text-sm font-bold">Scan to {reviewMode ? 'Review' : 'Pledge'}</div>
               <div className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
                 Join the wall from
                 <br />
@@ -627,7 +642,7 @@ export default function ShowcaseWallPage() {
               exit={styleAnim.spotlightEnter.exit}
               transition={styleAnim.spotlightEnter.transition}
               style={
-                styleSpec
+                !reviewMode && styleSpec
                   ? {
                       background: styleSpec.cardBackground(activeSpotlight.id),
                       color: styleSpec.nameColor,
@@ -639,7 +654,7 @@ export default function ShowcaseWallPage() {
               }
               className={[
                 'relative flex w-full max-w-4xl flex-col items-center gap-6 text-center',
-                styleSpec
+                reviewMode ? 'text-white' : styleSpec
                   ? ''
                   : mode === 'light'
                     ? 'rounded-[40px] bg-white p-8 text-black shadow-2xl sm:p-12'
@@ -655,7 +670,7 @@ export default function ShowcaseWallPage() {
                   className="relative z-10 inline-flex items-center gap-2 rounded-full bg-[var(--md-sys-color-primary-container)] px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-[var(--md-sys-color-on-primary-container)]"
                 >
                   <Sparkles className="h-4 w-4" />
-                  <span>New Pledge Spotlight</span>
+                  <span>{reviewMode ? 'Review Spotlight' : 'New Pledge Spotlight'}</span>
                 </div>
               )}
 
@@ -667,28 +682,17 @@ export default function ShowcaseWallPage() {
                     : {},
                 }}
                 exit="dismiss"
-                className={[
+                className={reviewMode ? 'w-full max-h-[min(68dvh,620px)] overflow-y-auto rounded-2xl' : [
                   'w-full p-6 sm:p-10',
                   !floatingSignatures && 'rounded-[28px] bg-white shadow-inner ring-1 ring-black/10',
                 ].filter(Boolean).join(' ')}
               >
-                <AnimatedSignature
-                  key={activeSpotlight.id}
-                  strokeData={activeSpotlight.signature_strokes}
-                  animate={true}
-                  animationStyle={styleAnim.signatureAnimation}
-                  inkColor={
-                    styleSpec
-                      ? styleSpec.inkColor
-                      : mode === 'light' || !floatingSignatures
-                        ? '#000000'
-                        : '#FFFFFF'
-                  }
-                  className="mx-auto h-52 w-full sm:h-72"
-                />
+                {session?.submission_type === 'textarea'
+                  ? <ReviewReveal key={activeSpotlight.id} text={activeSpotlight.review_text ?? ''} animation={session.review_animation ?? 'living-typography'} spotlightSeconds={session.spotlight_seconds ?? 5} rating={activeSpotlight.rating} name={showPledgeNames ? activeSpotlight.name : null} organization={activeSpotlight.organization} replayKey={activeSpotlight.id} cardStyle={styleSpec ? { background: styleSpec.cardBackground(activeSpotlight.id), color: styleSpec.nameColor } : undefined} />
+                  : <AnimatedSignature key={activeSpotlight.id} strokeData={activeSpotlight.signature_strokes} animate={true} animationStyle={styleAnim.signatureAnimation} inkColor={styleSpec ? styleSpec.inkColor : mode === 'light' || !floatingSignatures ? '#000000' : '#FFFFFF'} className="mx-auto h-52 w-full sm:h-72" />}
               </motion.div>
 
-              {(spotlightName || activeSpotlight.organization || activeSpotlight.message) && (
+              {session?.submission_type !== 'textarea' && (spotlightName || activeSpotlight.organization || activeSpotlight.message) && (
                 <div className="space-y-1.5">
                   {spotlightName && (
                     <h2 className="font-brand text-3xl font-extrabold uppercase tracking-wide sm:text-5xl">
@@ -736,7 +740,9 @@ export default function ShowcaseWallPage() {
           animate={{
             x: landing.to.x - landing.from.x,
             y: landing.to.y - landing.from.y,
-            scale: landing.to.width / landing.from.width,
+            ...(reviewMode
+              ? { scaleX: landing.to.width / landing.from.width, scaleY: landing.to.height / landing.from.height }
+              : { scale: landing.to.width / landing.from.width }),
             color: [landing.from.ink, landing.from.ink, landing.to.ink],
           }}
           transition={styleAnim.landingTransition}
@@ -745,7 +751,9 @@ export default function ShowcaseWallPage() {
             setLandingMeasurement(null);
           }}
         >
-          <AnimatedSignature strokeData={landing.pledge.signature_strokes} inkColor="currentColor" className="block h-full w-full" />
+          {session?.submission_type === 'textarea'
+            ? <ReviewCard compact text={landing.pledge.review_text ?? ''} rating={landing.pledge.rating} name={showPledgeNames ? landing.pledge.name : null} organization={landing.pledge.organization} className="h-full border-0 bg-transparent p-2 shadow-none text-[clamp(.5rem,1.1vw,1rem)]" />
+            : <AnimatedSignature strokeData={landing.pledge.signature_strokes} inkColor="currentColor" className="block h-full w-full" />}
         </motion.div>
       )}
 

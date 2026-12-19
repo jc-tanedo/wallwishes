@@ -5,11 +5,21 @@ import {
 } from './engagement';
 import {
   DEFAULT_PLEDGE_STATEMENT,
+  DEFAULT_KIOSK_CONFIG,
   SESSION_PRESETS,
   kioskConfigSchema,
   type KioskConfig,
 } from './session-config';
 import { FIELDS_CONFIG_KEYS, type FieldsConfig, type ThemeMode } from './types';
+import {
+  DEFAULT_REVIEW_ANIMATION,
+  DEFAULT_REVIEW_PROMPT,
+  DEFAULT_REVIEW_TITLE,
+  REVIEW_ANIMATION_OPTIONS,
+  resolveSubmissionDefaults,
+  type ReviewAnimation,
+  type SubmissionType,
+} from './review';
 
 export const WALL_WIZARD_STEPS = ['basics', 'style', 'guests', 'review'] as const;
 export type WallWizardStepId = (typeof WALL_WIZARD_STEPS)[number];
@@ -109,6 +119,8 @@ export function getPreviousWizardStep(step: WallWizardStepId): WallWizardStepId 
 }
 
 export interface WallWizardDraft {
+  submission_type: SubmissionType;
+  review_animation: ReviewAnimation;
   title: string;
   subtitle: string;
   pledge_statement: string;
@@ -127,6 +139,66 @@ export interface WallWizardDraft {
 export type WizardValidationResult =
   | { ok: true }
   | { ok: false; error: string; targetStep: WallWizardStepId };
+
+export function applyWizardPreset(draft: WallWizardDraft, name: keyof typeof SESSION_PRESETS) {
+  const preset = SESSION_PRESETS[name];
+  const { attract_headline, attract_subtext } = draft.kiosk_config;
+  const { goal_label, keepsake_headline } = draft.engagement_config;
+  return {
+    ...preset,
+    kiosk_config: { ...preset.kiosk_config, attract_headline, attract_subtext },
+    engagement_config: { ...preset.engagement_config, goal_label, keepsake_headline },
+  };
+}
+
+export function switchWizardSubmissionType(
+  draft: WallWizardDraft,
+  submissionType: SubmissionType
+): WallWizardDraft {
+  if (draft.submission_type === submissionType) return draft;
+
+  const previous = resolveSubmissionDefaults(draft.submission_type);
+  const next = resolveSubmissionDefaults(submissionType);
+  const kioskConfig = {
+    ...draft.kiosk_config,
+    attract_headline:
+      draft.kiosk_config.attract_headline === previous.attractHeadline ||
+      draft.kiosk_config.attract_headline === DEFAULT_KIOSK_CONFIG.attract_headline
+        ? next.attractHeadline
+        : draft.kiosk_config.attract_headline,
+    attract_subtext:
+      draft.kiosk_config.attract_subtext === previous.attractSubtext ||
+      draft.kiosk_config.attract_subtext === DEFAULT_KIOSK_CONFIG.attract_subtext
+        ? next.attractSubtext
+        : draft.kiosk_config.attract_subtext,
+  };
+
+  return {
+    ...draft,
+    submission_type: submissionType,
+    title:
+      !draft.title.trim() || draft.title === previous.title ? next.title : draft.title,
+    pledge_statement:
+      !draft.pledge_statement.trim() ||
+      draft.pledge_statement === previous.prompt ||
+      draft.pledge_statement === DEFAULT_PLEDGE_STATEMENT ||
+      draft.pledge_statement === DEFAULT_REVIEW_PROMPT
+        ? next.prompt
+        : draft.pledge_statement,
+    kiosk_config: kioskConfig,
+    engagement_config: {
+      ...draft.engagement_config,
+      goal_label:
+        draft.engagement_config.goal_label === previous.goalLabel
+          ? next.goalLabel
+          : draft.engagement_config.goal_label,
+      keepsake_headline:
+        draft.engagement_config.keepsake_headline === previous.keepsakeHeadline
+          ? next.keepsakeHeadline
+          : draft.engagement_config.keepsake_headline,
+    },
+  };
+}
 
 export function validateWizardStep(
   step: WallWizardStepId,
@@ -175,23 +247,37 @@ export interface WizardReviewSection {
 }
 
 export function buildWizardReviewSummary(draft: WallWizardDraft): WizardReviewSection[] {
-  const titleText = draft.title.trim() || 'Community Pledge Wall';
-  const promptText = draft.pledge_statement.trim() || DEFAULT_PLEDGE_STATEMENT;
+  const titleText = draft.title.trim() || (draft.submission_type === 'textarea' ? DEFAULT_REVIEW_TITLE : 'Community Pledge Wall');
+  const promptText = draft.submission_type === 'textarea' && (!draft.pledge_statement.trim() || draft.pledge_statement === DEFAULT_PLEDGE_STATEMENT)
+    ? DEFAULT_REVIEW_PROMPT
+    : draft.pledge_statement.trim() || DEFAULT_PLEDGE_STATEMENT;
+  const animationLabel = REVIEW_ANIMATION_OPTIONS.find(
+    ({ value }) => value === draft.review_animation
+  )?.label ?? DEFAULT_REVIEW_ANIMATION;
   const basicsItems = [
     `Title: ${titleText}${draft.subtitle.trim() ? ` (${draft.subtitle.trim()})` : ''}`,
+    `Submission: ${draft.submission_type === 'textarea' ? 'Written review' : 'Illustration'} · fixed after launch`,
+    ...(draft.submission_type === 'textarea'
+      ? [`Review reveal: ${animationLabel}`, 'Optional star rating']
+      : []),
     `Logo: ${draft.logo_data_url ? 'Custom logo uploaded' : 'No custom logo'}`,
     `Prompt: "${promptText}"`,
   ];
 
   const styleOption = getWallStyleOption(draft.engagement_config.wall_style);
   const isClassic = styleOption.value === 'classic';
+  const review = draft.submission_type === 'textarea';
+  const names = review
+    ? (draft.show_pledge_names ? 'Reviewer names shown' : 'Reviewer names hidden')
+    : (draft.show_pledge_names ? 'Signer names shown' : 'Signatures only');
+  const floating = review ? 'Reviews directly on wall' : 'Floating ink directly on wall';
   const styleItems = [
     `Style: ${styleOption.label} (${styleOption.animationLabel})`,
     `Layout & Mode: ${draft.engagement_config.wall_layout === 'collage' ? 'Organic Collage' : 'Dynamic Grid'} · ${draft.default_theme === 'dark' ? 'Dark' : 'Light'} mode`,
     isClassic
-      ? `Cards: ${draft.floating_signatures ? 'Floating ink directly on wall' : 'Paper cards on wall'}`
+      ? `Cards: ${draft.floating_signatures ? floating : 'Paper cards on wall'}`
       : `Cards: ${styleOption.label} themed frames`,
-    `Display: ${draft.show_showcase_header ? 'Header banner on' : 'Full-bleed wall (no header)'} · ${draft.show_pledge_names ? 'Signer names shown' : 'Signatures only'}`,
+    `Display: ${draft.show_showcase_header ? 'Header banner on' : 'Full-bleed wall (no header)'} · ${names}`,
   ];
 
   const enabledFields = FIELDS_CONFIG_KEYS
@@ -205,14 +291,14 @@ export function buildWizardReviewSummary(draft: WallWizardDraft): WizardReviewSe
     : 'Open kiosk (no staff lock)';
 
   const kioskItems = [
-    `Guest Form: Signature${enabledFields.length ? `, ${enabledFields.join(', ')}` : ' only'}`,
+    `Guest Form: ${draft.submission_type === 'textarea' ? 'Written review' : 'Signature'}${enabledFields.length ? `, ${enabledFields.join(', ')}` : ' only'}`,
     `Kiosk Access: ${lockLabel}`,
     `Idle Screen: ${draft.kiosk_config.attract_enabled ? `Invite screen after ${draft.kiosk_config.attract_idle_seconds}s` : 'Off'}`,
   ];
 
   const engagementItems = [
     `Moderation: ${draft.require_moderation ? 'Pre-moderation queue (approve before wall display)' : 'Instant live reveal'}`,
-    `Goal Bar: ${draft.engagement_config.goal_enabled ? `${draft.engagement_config.goal_label} (${draft.engagement_config.goal_target.toLocaleString()} pledges)` : 'Off'}`,
+    `Goal Bar: ${draft.engagement_config.goal_enabled ? `${draft.engagement_config.goal_label} (${draft.engagement_config.goal_target.toLocaleString()} ${review ? 'reviews' : 'pledges'})` : 'Off'}`,
     `Share & Notes: ${draft.engagement_config.keepsake_enabled ? 'Digital keepsake card on' : 'Keepsake off'} · ${draft.engagement_config.show_message_ticker ? 'Message ticker on' : 'Ticker off'}`,
   ];
 

@@ -168,21 +168,38 @@ export function BackgroundTab() {
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.previewSigWrap,
-                      !session.floating_signatures && {
-                        borderRadius: 6,
-                        backgroundColor: '#FFFFFF',
-                        paddingHorizontal: 4,
-                      },
-                    ]}
-                  >
-                    <SignatureSvg
-                      strokeData={pledge.signature_strokes}
-                      inkColor={session.floating_signatures ? palette.onSurface : '#111827'}
-                    />
-                  </View>
+                  {session.submission_type === 'textarea' ? (
+                    <View
+                      accessible
+                      accessibilityLabel={`Review by ${pledge.name || 'anonymous'}${pledge.rating == null ? '' : `, ${pledge.rating} out of 5 stars`}${pledge.review_text ? `: ${pledge.review_text}` : ''}`}
+                      style={styles.previewReview}
+                    >
+                      {pledge.rating != null ? (
+                        <Text style={[styles.previewRating, { color: palette.primary }]}>
+                          {'★'.repeat(Math.max(0, Math.min(5, Math.round(pledge.rating))))} {pledge.rating}/5
+                        </Text>
+                      ) : null}
+                      <Text numberOfLines={3} style={[styles.previewReviewText, { color: palette.onSurface }]}>
+                        {pledge.review_text || 'No written review'}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View
+                      style={[
+                        styles.previewSigWrap,
+                        !session.floating_signatures && {
+                          borderRadius: 6,
+                          backgroundColor: '#FFFFFF',
+                          paddingHorizontal: 4,
+                        },
+                      ]}
+                    >
+                      <SignatureSvg
+                        strokeData={pledge.signature_strokes}
+                        inkColor={session.floating_signatures ? palette.onSurface : '#111827'}
+                      />
+                    </View>
+                  )}
                   {session.show_pledge_names && pledge.name ? (
                     <Text
                       numberOfLines={1}
@@ -352,6 +369,20 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     overflow: 'hidden',
+  },
+  previewReview: {
+    flex: 1,
+    width: '100%',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  previewRating: {
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  previewReviewText: {
+    fontSize: 9,
+    lineHeight: 12,
   },
   previewName: {
     fontSize: 9,

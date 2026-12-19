@@ -8,7 +8,7 @@ type RouteContext = { params: Promise<{ sessionId: string; pledgeId: string }> }
 
 async function handlePOST(request: Request, context: RouteContext) {
   const { sessionId, pledgeId } = await context.params;
-  const auth = await requireSessionAndAdmin(sessionId, request);
+  const auth = await requireSessionAndAdmin(sessionId, request, { moderate: true });
   if (auth.error) return auth.error;
 
   const pledge = await auth.organizer.spotlightPledge(pledgeId);

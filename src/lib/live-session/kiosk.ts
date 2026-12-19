@@ -1,6 +1,6 @@
 import { classifyPledgeSubmitOutcome, createOfflinePledgeQueue, type OfflineQueueStorage, type QueuedPledgePayload } from '../offline-queue';
-import { buildSanitizedSignatureSvg } from '../signature';
-import type { PledgePublic, SessionPublic, ThemeMode } from '../types';
+import { buildSanitizedSignatureSvg, createEmptySignature } from '../signature';
+import { toPublicPledge, type PledgePublic, type SessionPublic, type ThemeMode } from '../types';
 import { liveSession, responseData, screenState, sessionAppearance, type ScreenPorts } from './runtime';
 
 export function createKioskController(id: string, ports: ScreenPorts, storage: OfflineQueueStorage) {
@@ -94,6 +94,14 @@ export function createKioskController(id: string, ports: ScreenPorts, storage: O
       } else if (event.type === 'session:updated') {
         sync.invalidate();
         setSession(event.session);
+      } else {
+        const { submittedPledge, submittedOffline } = state.getSnapshot();
+        if (!submittedPledge || submittedOffline) return;
+        if (event.type === 'pledge:updated' && event.pledge.id === submittedPledge.id) {
+          state.set({ submittedPledge: event.pledge });
+        } else if (event.type === 'pledge:deleted' && event.pledgeId === submittedPledge.id) {
+          reset();
+        }
       }
     },
   });
@@ -176,19 +184,22 @@ export function createKioskController(id: string, ports: ScreenPorts, storage: O
         let pledge = response.pledge;
         const submittedOffline = response.outcome === 'retry';
         if (submittedOffline) {
-          const { svg, strokeData } = buildSanitizedSignatureSvg(payload.paths, '#111827');
+          const { svg, strokeData } = payload.review_text?.trim()
+            ? createEmptySignature()
+            : buildSanitizedSignatureSvg(payload.paths, '#111827');
           const item = await queue.enqueue(id, payload);
           const items = await queue.list(id);
           if (state.generation() !== run) return null;
           state.set({ queuedCount: items.length });
           scheduleQueue();
-          pledge = {
+          pledge = toPublicPledge({
             id: item.localId, session_id: id, name: payload.name, organization: payload.organization,
-            message: payload.message, signature_svg: svg, signature_strokes: strokeData,
+            message: payload.message, review_text: payload.review_text ?? null, rating: payload.rating ?? null,
+            signature_svg: svg, signature_strokes: strokeData,
             is_hidden: session.require_moderation,
             moderation_status: session.require_moderation ? 'pending' : 'approved',
             created_at: new Date(item.queuedAt).toISOString(),
-          };
+          }, session.show_pledge_names);
         }
         if (!pledge) return 'Could not read the pledge receipt';
         state.set({ submittedPledge: pledge, submittedOffline, countdown: session.kiosk_reset_seconds, countdownPaused: false });

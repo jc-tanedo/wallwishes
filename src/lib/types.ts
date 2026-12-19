@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_REVIEW_ANIMATION, DEFAULT_SUBMISSION_TYPE, MAX_REVIEW_LENGTH, REVIEW_ANIMATIONS, SUBMISSION_TYPES, resolveSubmissionDefaults, sanitizeReviewText, type ReviewAnimation, type SubmissionType } from './review';
 import {
   DEFAULT_ENGAGEMENT_CONFIG,
   WALL_STYLES,
@@ -14,7 +15,6 @@ import {
 } from './engagement';
 import {
   DEFAULT_KIOSK_CONFIG,
-  DEFAULT_PLEDGE_STATEMENT,
   SESSION_NUMBER_SETTINGS,
   SESSION_SEED_COLOR,
   kioskConfigSchema,
@@ -113,6 +113,8 @@ export const SEED_COLOR_PRESETS = [
 
 export interface SessionAdmin {
   id: string;
+  submission_type?: SubmissionType;
+  review_animation?: ReviewAnimation;
   title: string;
   subtitle: string;
   pledge_statement: string;
@@ -195,6 +197,8 @@ export interface SignatureStrokeData {
 
 export interface PledgeRecord {
   seq?: string;
+  review_text?: string | null;
+  rating?: number | null;
   id: string;
   session_id: string;
   name: string;
@@ -244,9 +248,10 @@ export function shouldSpotlightOnModerationUpdate(
 
 export type PledgePublic = Omit<PledgeRecord, 'email' | 'phone'>;
 
-export function toPublicPledge(pledge: PledgeRecord | PledgePublic): PledgePublic {
+export function toPublicPledge(pledge: PledgeRecord | PledgePublic, showNames = true): PledgePublic {
   const record = pledge as Partial<PledgeRecord> & PledgePublic;
   const { email: _email, phone: _phone, ...publicPledge } = record;
+  if (pledge.review_text && !showNames) publicPledge.name = '';
   return publicPledge;
 }
 
@@ -335,23 +340,11 @@ function numberSetting(field: keyof typeof SESSION_NUMBER_SETTINGS) {
 }
 
 export const createSessionSchema = z.object({
-  title: z
-    .string()
-    .trim()
-    .max(120)
-    .optional()
-    .transform((val) => (val && val.length > 0 ? val : 'Community Pledge Wall')),
+  submission_type: z.enum(SUBMISSION_TYPES).default(DEFAULT_SUBMISSION_TYPE),
+  review_animation: z.enum(REVIEW_ANIMATIONS).default(DEFAULT_REVIEW_ANIMATION),
+  title: z.string().trim().max(120).optional(),
   subtitle: z.string().trim().max(160).optional().default(''),
-  pledge_statement: z
-    .string()
-    .trim()
-    .max(320)
-    .optional()
-    .transform((val) =>
-      val && val.length > 0
-        ? val
-        : DEFAULT_PLEDGE_STATEMENT
-    ),
+  pledge_statement: z.string().trim().max(320).optional(),
   logo_data_url: logoDataUrlSchema,
   seed_color: hexColorSchema.optional().default(SESSION_SEED_COLOR),
   default_theme: z.enum(['light', 'dark']).optional().default('light'),
@@ -368,6 +361,29 @@ export const createSessionSchema = z.object({
   engagement_config: engagementConfigSchema.optional().default(DEFAULT_ENGAGEMENT_CONFIG),
   showcase_background: showcaseBackgroundSchema.nullable().optional(),
   fields_config: fieldsConfigSchema.optional().default(DEFAULT_FIELDS_CONFIG),
+}).transform((session) => {
+  const defaults = resolveSubmissionDefaults(session.submission_type);
+  return {
+    ...session,
+    submission_type: session.submission_type ?? DEFAULT_SUBMISSION_TYPE,
+    review_animation: session.review_animation ?? DEFAULT_REVIEW_ANIMATION,
+    title: session.title?.trim() || defaults.title,
+    pledge_statement: session.pledge_statement?.trim() || defaults.prompt,
+    engagement_config: session.submission_type === 'textarea'
+      ? {
+          ...session.engagement_config,
+          keepsake_headline: session.engagement_config.keepsake_headline === 'I signed the pledge wall!' ? defaults.keepsakeHeadline : session.engagement_config.keepsake_headline,
+          goal_label: session.engagement_config.goal_label === 'Pledge Goal' ? defaults.goalLabel : session.engagement_config.goal_label,
+        }
+      : session.engagement_config,
+    kiosk_config: session.submission_type === 'textarea'
+      ? {
+          ...session.kiosk_config,
+          attract_headline: session.kiosk_config.attract_headline === 'Tap to Sign the Pledge Wall' ? defaults.attractHeadline : session.kiosk_config.attract_headline,
+          attract_subtext: session.kiosk_config.attract_subtext === DEFAULT_KIOSK_CONFIG.attract_subtext ? defaults.attractSubtext : session.kiosk_config.attract_subtext,
+        }
+      : session.kiosk_config,
+  };
 });
 
 export const updateSessionSchema = z.object({
@@ -394,21 +410,33 @@ export const updateSessionSchema = z.object({
 
 export const MAX_TOTAL_SIGNATURE_CHARS = 750_000;
 
-export const createPledgeSchema = z.object({
+const createPledgeFieldsSchema = z.object({
   name: z.string().trim().max(100).optional(),
   organization: z.string().trim().max(120).optional().nullable(),
   email: z.string().trim().max(160).optional().nullable(),
   phone: z.string().trim().max(60).optional().nullable(),
   message: z.string().trim().max(400).optional().nullable(),
+  review_text: z.string().trim().max(MAX_REVIEW_LENGTH)
+    .refine(text => text === sanitizeReviewText(text), 'Review contains unsupported characters')
+    .optional().nullable(),
+  rating: z.number().int().min(1).max(5).optional().nullable(),
   paths: z
     .array(z.string().min(1).max(100_000, 'One or more strokes in your signature are too long. Please clear it and try again.'))
-    .min(1, 'Please draw your signature before submitting')
     .max(250, 'Signature has too many strokes')
-    .refine(
-      (paths) => paths.reduce((sum, p) => sum + p.length, 0) <= MAX_TOTAL_SIGNATURE_CHARS,
-      'Your signature is too detailed. Please clear it and try again.'
-    ),
+    .default([]),
 });
+
+export const createPledgeSchema = createPledgeFieldsSchema.superRefine((pledge, context) => {
+  const review = Boolean(pledge.review_text?.trim());
+  const paths = pledge.paths ?? [];
+  const rating = pledge.rating != null;
+  if (!review && paths.length === 0) context.addIssue({ code: 'custom', message: 'Draw a signature or write a review before submitting' });
+  if (review && paths.length > 0) context.addIssue({ code: 'custom', message: 'Submit either an illustration or a review, not both' });
+  if (rating && !review) context.addIssue({ code: 'custom', message: 'A rating requires a written review' });
+  if (paths.length > 0 && paths.reduce((sum, path) => sum + path.length, 0) > MAX_TOTAL_SIGNATURE_CHARS) {
+    context.addIssue({ code: 'custom', message: 'Your signature is too detailed. Please clear it and try again.' });
+  }
+}).transform((pledge) => ({ ...pledge, paths: pledge.paths ?? [] }));
 
 export const updatePledgeSchema = z.object({
   is_hidden: z.boolean().optional(),
@@ -419,20 +447,27 @@ export const updatePledgeSchema = z.object({
 
 export const archiveSessionSchema = z.object({ archived: z.boolean() });
 
+export const sessionPatchSchema = updateSessionSchema.merge(archiveSessionSchema.partial()).extend({
+  submission_type: z.never().optional(),
+  review_animation: z.never().optional(),
+});
+
 export const MAX_BACKUP_PLEDGES = 10_000;
 
 export const sessionBackupSchema = z.object({
   format: z.literal('wallwishes-session'),
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   session: updateSessionSchema.extend({
     title: z.string().trim().min(1).max(120),
     kiosk_config: kioskConfigSchema.optional(),
     engagement_config: engagementConfigSchema.optional(),
     fields_config: fieldsConfigSchema.optional(),
+    submission_type: z.enum(SUBMISSION_TYPES).optional(),
+    review_animation: z.enum(REVIEW_ANIMATIONS).optional(),
   }),
   pledges: z
     .array(
-      createPledgeSchema.extend({
+      createPledgeFieldsSchema.extend({
         created_at: z.string().datetime({ offset: true }),
         is_hidden: z.boolean(),
         moderation_status: moderationStatusSchema.optional(),
@@ -442,6 +477,24 @@ export const sessionBackupSchema = z.object({
       MAX_BACKUP_PLEDGES,
       `Backup cannot exceed ${MAX_BACKUP_PLEDGES.toLocaleString('en-US')} pledges`
     ),
+}).superRefine((backup, context) => {
+  const submissionType = backup.session.submission_type ?? DEFAULT_SUBMISSION_TYPE;
+  if (backup.version === 2 && submissionType !== 'textarea') {
+    context.addIssue({ code: 'custom', path: ['session', 'submission_type'], message: 'A version 2 backup must identify a review wall' });
+  }
+  backup.pledges.forEach((pledge, index) => {
+    const review = Boolean(pledge.review_text?.trim());
+    const paths = pledge.paths ?? [];
+    if ((submissionType === 'textarea') !== review || (review ? paths.length > 0 : paths.length === 0)) {
+      context.addIssue({ code: 'custom', path: ['pledges', index], message: 'Backup submission does not match the wall type' });
+    }
+    if (pledge.rating != null && !review) {
+      context.addIssue({ code: 'custom', path: ['pledges', index, 'rating'], message: 'A rating requires a written review' });
+    }
+    if (paths.length > 0 && paths.reduce((sum, path) => sum + path.length, 0) > MAX_TOTAL_SIGNATURE_CHARS) {
+      context.addIssue({ code: 'custom', path: ['pledges', index, 'paths'], message: 'Your signature is too detailed. Please clear it and try again.' });
+    }
+  });
 });
 
 export type SessionBackup = z.infer<typeof sessionBackupSchema>;

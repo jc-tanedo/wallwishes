@@ -1,16 +1,17 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, ButtonGroup, generateColorScheme } from 'm3-expressive-react';
 import { Clock, Lock, Monitor, PenLine, RotateCcw, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
 import { DEFAULT_KIOSK_CONFIG, DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
+import { DEFAULT_REVIEW_ANIMATION, DEFAULT_REVIEW_PROMPT, DEFAULT_REVIEW_TITLE, MAX_REVIEW_LENGTH, REVIEW_ANIMATION_OPTIONS, resolveSubmissionDefaults } from '@/lib/review';
+import { ReviewCard, ReviewReveal } from '@/components/ReviewReveal';
 import { FIELDS_CONFIG_KEYS, getWallStyleOption } from '@/lib/types';
 import { getWallStyle, getWallStyleAnimation, getWallStyleCardPresentation } from '@/lib/wall-styles';
 import {
   resolveEffectivePreviewMode,
   type WallWizardDraft,
-  type WallWizardStepId,
   type WizardPreviewMode,
 } from '@/lib/wall-wizard';
 
@@ -19,6 +20,7 @@ const SAMPLE_PLEDGES = [
     id: 'preview-1',
     name: 'Elena R.',
     org: 'Northstar Lab',
+    review: 'A warm welcome, kind people, and the best coffee in town. We will be back!',
     path: 'M 6 16 Q 16 4 28 14 T 54 10',
     tilt: -4.2,
   },
@@ -26,6 +28,7 @@ const SAMPLE_PLEDGES = [
     id: 'preview-2',
     name: 'Marcus V.',
     org: 'Civic Guild',
+    review: 'Everything was thoughtfully considered. The whole afternoon felt effortless.',
     path: 'M 8 15 C 16 5 24 20 34 10 T 54 13',
     tilt: 3.1,
   },
@@ -33,6 +36,7 @@ const SAMPLE_PLEDGES = [
     id: 'preview-3',
     name: 'Haruka S.',
     org: 'Heritage Trust',
+    review: 'Beautifully made, and even better than we hoped.',
     path: 'M 6 13 C 14 20 22 4 32 14 C 40 20 48 6 55 12',
     tilt: 2.3,
   },
@@ -40,6 +44,7 @@ const SAMPLE_PLEDGES = [
     id: 'preview-4',
     name: 'Devon M.',
     org: 'OpenGrid',
+    review: 'An unforgettable experience. Every detail was wonderful.',
     path: 'M 7 17 Q 20 5 30 15 T 53 9',
     tilt: -3.2,
     isNewest: true,
@@ -50,12 +55,10 @@ export function WallWizardPreview({
   draft,
   previewMode,
   onPreviewModeChange,
-  activeStep,
 }: {
   draft: WallWizardDraft;
   previewMode: WizardPreviewMode;
   onPreviewModeChange: (mode: WizardPreviewMode) => void;
-  activeStep: WallWizardStepId;
 }) {
   const reduceMotion = useReducedMotion();
   const [replayKey, setReplayKey] = useState(0);
@@ -76,17 +79,27 @@ export function WallWizardPreview({
   const styleAnim = getWallStyleAnimation(wallStyle, Boolean(reduceMotion));
   const isThemed = Boolean(styleSpec);
   const isCollage = draft.engagement_config.wall_layout === 'collage';
-  const displayTitle = draft.title.trim() || 'Community Pledge Wall';
+  const spotlightPresentation = styleSpec
+    ? getWallStyleCardPresentation(styleSpec, 'preview-spotlight', true)
+    : null;
+  const displayTitle = draft.title.trim() || (draft.submission_type === 'textarea' ? DEFAULT_REVIEW_TITLE : 'Community Pledge Wall');
   const displaySubtitle = draft.subtitle.trim();
-  const displayPrompt = draft.pledge_statement.trim() || DEFAULT_PLEDGE_STATEMENT;
+  const displayPrompt = draft.pledge_statement.trim() || (draft.submission_type === 'textarea' ? DEFAULT_REVIEW_PROMPT : DEFAULT_PLEDGE_STATEMENT);
   const effectivePreviewMode = resolveEffectivePreviewMode(
     previewMode,
     draft.kiosk_config.attract_enabled
   );
   const showNameOnWall = draft.show_pledge_names && draft.fields_config.name.enabled;
+  const submissionDefaults = resolveSubmissionDefaults(draft.submission_type);
   const attractHeadline =
-    draft.kiosk_config.attract_headline.trim() || DEFAULT_KIOSK_CONFIG.attract_headline;
+    !draft.kiosk_config.attract_headline.trim() ||
+    draft.kiosk_config.attract_headline === DEFAULT_KIOSK_CONFIG.attract_headline ||
+    draft.kiosk_config.attract_headline === resolveSubmissionDefaults('illustration').attractHeadline ||
+    draft.kiosk_config.attract_headline === resolveSubmissionDefaults('textarea').attractHeadline
+      ? submissionDefaults.attractHeadline
+      : draft.kiosk_config.attract_headline;
   const attractSubtext = draft.kiosk_config.attract_subtext.trim();
+  const sampleReviewInput = 'A lovely evening. We felt at home from the moment we arrived.';
 
   const enabledFields = FIELDS_CONFIG_KEYS
     .filter((key) => draft.fields_config[key].enabled)
@@ -118,6 +131,7 @@ export function WallWizardPreview({
               size="xs"
               onClick={() => setReplayKey((k) => k + 1)}
               startIcon={<RotateCcw className="h-3 w-3" />}
+              aria-label={draft.submission_type === 'textarea' ? 'Replay review reveal preview' : 'Replay signature preview'}
             >
               Replay
             </Button>
@@ -161,6 +175,7 @@ export function WallWizardPreview({
       </div>
 
       {effectivePreviewMode === 'wall' ? (
+        <>
         <div
           style={{
             background: styleSpec ? styleSpec.boardBackground : scheme['surface'],
@@ -313,31 +328,13 @@ export function WallWizardPreview({
                       </div>
                     )}
 
-                    <div
-                      className={[
-                        'flex min-h-0 flex-1 items-center justify-center',
-                        !isThemed && !draft.floating_signatures && 'rounded-lg bg-white p-1',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                    >
-                      <svg viewBox="0 0 60 24" className="h-5 w-full" fill="none" aria-hidden="true">
-                        <path
-                          d={sample.path}
-                          stroke={
-                            cardStyle
-                              ? cardStyle.inkColor
-                              : draft.floating_signatures
-                                ? scheme['on-surface']
-                                : '#111827'
-                          }
-                          strokeWidth="2.3"
-                          strokeLinecap="round"
-                        />
-                      </svg>
+                    <div className={['flex min-h-0 flex-1 items-center justify-center overflow-hidden', !isThemed && !draft.floating_signatures && 'rounded-lg bg-white p-1'].filter(Boolean).join(' ')}>
+                      {draft.submission_type === 'textarea'
+                        ? <ReviewCard text={sample.review} rating={4} name={showNameOnWall ? sample.name : null} organization={draft.fields_config.organization.enabled ? sample.org : null} compact className="h-full w-full border-0 bg-transparent p-2 text-[9px] shadow-none" />
+                        : <svg viewBox="0 0 60 24" className="h-5 w-full" fill="none" aria-hidden="true"><path d={sample.path} stroke={cardStyle ? cardStyle.inkColor : draft.floating_signatures ? scheme['on-surface'] : '#111827'} strokeWidth="2.3" strokeLinecap="round" /></svg>}
                     </div>
 
-                    {(showNameOnWall || draft.fields_config.organization.enabled) && (
+                    {draft.submission_type !== 'textarea' && (showNameOnWall || draft.fields_config.organization.enabled) && (
                       <div className="mt-0.5 text-center leading-tight">
                         {showNameOnWall && (
                           <div
@@ -382,6 +379,30 @@ export function WallWizardPreview({
             )}
           </div>
         </div>
+        {draft.submission_type === 'textarea' && (
+          <section
+            aria-label="Review reveal spotlight preview"
+            className="flex flex-col gap-2 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] p-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface-variant)]">Spotlight reveal · {REVIEW_ANIMATION_OPTIONS.find(({ value }) => value === draft.review_animation)?.label}</span>
+              <span className="text-[10px] text-[var(--md-sys-color-on-surface-variant)]">Preview only</span>
+            </div>
+            <ReviewReveal preview
+              key={`${draft.review_animation}-${wallStyle}-${replayKey}`}
+              text={SAMPLE_PLEDGES[3].review}
+              animation={draft.review_animation ?? DEFAULT_REVIEW_ANIMATION}
+              spotlightSeconds={5}
+              rating={5}
+              name={showNameOnWall ? SAMPLE_PLEDGES[3].name : null}
+              organization={draft.fields_config.organization.enabled ? SAMPLE_PLEDGES[3].org : null}
+              replayKey={replayKey}
+              cardStyle={spotlightPresentation ? { background: spotlightPresentation.background, color: spotlightPresentation.nameColor } : undefined}
+              className="max-h-none overflow-visible"
+            />
+          </section>
+        )}
+        </>
       ) : effectivePreviewMode === 'attract' ? (
         <button
           type="button"
@@ -442,7 +463,7 @@ export function WallWizardPreview({
             className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[10px] font-bold shadow-sm"
           >
             <PenLine className="h-3 w-3" />
-            <span>Tap anywhere to sign</span>
+            <span>{draft.submission_type === 'textarea' ? 'Tap to leave a review' : 'Tap anywhere to sign'}</span>
           </span>
         </button>
       ) : (
@@ -503,15 +524,9 @@ export function WallWizardPreview({
           )}
 
           <div className="flex flex-1 flex-col justify-center rounded-xl border border-black/10 bg-white px-4 py-2 shadow-inner">
-            <svg viewBox="0 0 180 42" className="mx-auto h-9 w-full max-w-[180px]" fill="none" aria-hidden="true">
-              <path
-                d="M 14 29 Q 36 8 64 25 T 118 19 T 166 22"
-                stroke="#111827"
-                strokeWidth="3"
-                strokeLinecap="round"
-              />
-            </svg>
-            <div className="text-center text-[9px] text-slate-400">Sign here with finger or stylus</div>
+            {draft.submission_type === 'textarea' ? (
+              <><div className="mb-1 text-[9px] font-medium text-slate-700">Your review</div><textarea readOnly aria-label="Preview review input" value={sampleReviewInput} maxLength={MAX_REVIEW_LENGTH} rows={2} className="w-full resize-none rounded-md border border-slate-200 bg-white p-2 text-[10px] leading-relaxed text-slate-800" /><div className="mt-1 flex items-center justify-between text-[8px] text-slate-500"><span>Optional rating: ★★★★☆</span><span>{sampleReviewInput.length}/{MAX_REVIEW_LENGTH}</span></div>{draft.fields_config.message.enabled && <div className="mt-2"><label className="mb-1 block text-[9px] font-medium text-slate-700">{draft.fields_config.message.label || 'Extra note'}</label><textarea readOnly aria-label={`Preview ${draft.fields_config.message.label || 'extra note'} input`} value="The team made us feel welcome." rows={1} className="w-full resize-none rounded-md border border-slate-200 bg-white p-2 text-[9px] text-slate-800" /></div>}</>
+            ) : <><svg viewBox="0 0 180 42" className="mx-auto h-9 w-full max-w-[180px]" fill="none" aria-hidden="true"><path d="M 14 29 Q 36 8 64 25 T 118 19 T 166 22" stroke="#111827" strokeWidth="3" strokeLinecap="round" /></svg><div className="text-center text-[9px] text-slate-400">Sign here with finger or stylus</div></>}
           </div>
 
           <div className="mt-2 flex items-center justify-between gap-2">
@@ -574,7 +589,7 @@ export function WallWizardPreview({
               }}
               className="shrink-0 rounded-full px-3 py-1 font-brand text-[10px] font-bold"
             >
-              Sign &amp; Join
+              {draft.submission_type === 'textarea' ? 'Submit Review' : 'Sign & Join'}
             </span>
           </div>
         </div>
@@ -591,18 +606,15 @@ export function WallWizardPreview({
         <span className="rounded-full bg-[var(--md-sys-color-surface-container)] px-2.5 py-0.5">
           {draft.default_theme === 'dark' ? 'Dark' : 'Light'}
         </span>
-        {effectivePreviewMode === 'attract' ? (
-          <span className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-0.5 font-medium text-[var(--md-sys-color-on-secondary-container)]">
-            Showing Idle Attract ({draft.kiosk_config.attract_idle_seconds}s)
-          </span>
-        ) : (
-          activeStep === 'guests' &&
-          effectivePreviewMode === 'kiosk' && (
-            <span className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-0.5 font-medium text-[var(--md-sys-color-on-secondary-container)]">
-              Showing Guest View
-            </span>
-          )
-        )}
+        <span className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-2.5 py-0.5 font-medium text-[var(--md-sys-color-on-secondary-container)]">
+          {effectivePreviewMode === 'attract'
+            ? `Showing Idle Attract (${draft.kiosk_config.attract_idle_seconds}s)`
+            : effectivePreviewMode === 'kiosk'
+              ? 'Showing Guest Kiosk'
+              : draft.submission_type === 'textarea'
+                ? 'Showing Review Wall'
+                : 'Showing Signature Wall'}
+        </span>
       </div>
     </div>
   );

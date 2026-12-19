@@ -5,7 +5,7 @@ import { toPublicSession, toPublicPledge, type PledgeRecord, type SSEEventPayloa
 
 export const PG_EVENTS_CHANNEL = 'wallwishes_events';
 
-export type SessionListener = (event: SSEEventPayload, wasVisible?: boolean) => void;
+export type SessionListener = (event: SSEEventPayload, wasVisible?: boolean, showNames?: boolean) => void;
 
 export type PgNotifyMessage =
   | { originId: string; sessionId: string; type: 'pledge:created'; pledgeId: string; wasVisible?: boolean }
@@ -37,7 +37,7 @@ export interface SessionEventBusDeps {
 
 export interface SessionEventBus {
   subscribe: (sessionId: string, listener: SessionListener) => () => void;
-  publish: (sessionId: string, event: SSEEventPayload, wasVisible?: boolean) => void;
+  publish: (sessionId: string, event: SSEEventPayload, wasVisible?: boolean, showNames?: boolean) => void;
 }
 
 function sanitizeEvent(event: SSEEventPayload): SSEEventPayload {
@@ -173,14 +173,14 @@ export function createSessionEventBus(deps?: SessionEventBusDeps): SessionEventB
     reconnectTimer.unref?.();
   }
 
-  function dispatchLocal(sessionId: string, event: SSEEventPayload, wasVisible?: boolean): void {
+  function dispatchLocal(sessionId: string, event: SSEEventPayload, wasVisible?: boolean, showNames?: boolean): void {
     const listeners = bus.get(sessionId);
     if (!listeners || listeners.size === 0) return;
 
     const safeEvent = sanitizeEvent(event);
     for (const listener of listeners) {
       try {
-        listener(safeEvent, wasVisible);
+        listener(safeEvent, wasVisible, showNames);
       } catch {
         // Ignore individual broken stream callbacks
       }
@@ -218,7 +218,8 @@ export function createSessionEventBus(deps?: SessionEventBusDeps): SessionEventB
     if (!('pledgeId' in msg)) return;
     const pledge = await fetchPledge(msg.sessionId, msg.pledgeId);
     if (pledge) {
-      dispatchLocal(msg.sessionId, { type: msg.type, pledge: toPublicPledge(pledge) }, msg.wasVisible);
+      const showNames = pledge.review_text ? (await fetchSession(msg.sessionId))?.show_pledge_names : true;
+      dispatchLocal(msg.sessionId, { type: msg.type, pledge: toPublicPledge(pledge) }, msg.wasVisible, showNames);
     }
   }
 
@@ -297,9 +298,9 @@ export function createSessionEventBus(deps?: SessionEventBusDeps): SessionEventB
     };
   }
 
-  function publish(sessionId: string, event: SSEEventPayload, wasVisible?: boolean): void {
+  function publish(sessionId: string, event: SSEEventPayload, wasVisible?: boolean, showNames?: boolean): void {
     const safeEvent = sanitizeEvent(event);
-    dispatchLocal(sessionId, safeEvent, wasVisible);
+    dispatchLocal(sessionId, safeEvent, wasVisible, showNames);
 
     if (!isPgConfigured()) return;
     const encoded = encodePgNotification(originId, sessionId, safeEvent, wasVisible);
@@ -331,6 +332,6 @@ export function subscribeSession(sessionId: string, listener: SessionListener): 
   return getDefaultBus().subscribe(sessionId, listener);
 }
 
-export function publishSessionEvent(sessionId: string, event: SSEEventPayload, wasVisible?: boolean): void {
-  getDefaultBus().publish(sessionId, event, wasVisible);
+export function publishSessionEvent(sessionId: string, event: SSEEventPayload, wasVisible?: boolean, showNames?: boolean): void {
+  getDefaultBus().publish(sessionId, event, wasVisible, showNames);
 }

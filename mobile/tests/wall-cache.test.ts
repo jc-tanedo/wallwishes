@@ -13,6 +13,8 @@ function makePledge(id: string, moderation_status: PledgeRecord['moderation_stat
     email: null,
     phone: null,
     message: null,
+    review_text: null,
+    rating: null,
     signature_svg: '<svg/>',
     signature_strokes: { width: 100, height: 50, viewBox: '0 0 100 50', paths: ['M 0 0 L 10 10'] },
     is_hidden: moderation_status !== 'approved',
@@ -61,6 +63,25 @@ test('wallCache stores and loads session + pledges scoped per (baseUrl, sessionI
   await cache.clearInstance(serverA);
   assert.equal(await cache.load(serverA, 'townhall'), null);
   assert.equal((await cache.load(serverB, 'townhall'))?.session.title, 'Local Townhall');
+});
+
+test('wallCache round-trips review text and rating', async () => {
+  const cache = createWallCache(createMemoryKeyValueStore());
+  const review = {
+    ...makePledge('review-1', 'pending'),
+    review_text: 'A thoughtful review',
+    rating: 5,
+    signature_strokes: { width: 100, height: 50, viewBox: '0 0 100 50', paths: [] },
+  };
+
+  await cache.save('https://example.test', 'reviews', {
+    session: makeSession('reviews'),
+    pledges: [review],
+  });
+
+  const loaded = await cache.load('https://example.test', 'reviews');
+  assert.equal(loaded?.pledges[0]?.review_text, 'A thoughtful review');
+  assert.equal(loaded?.pledges[0]?.rating, 5);
 });
 
 test('detectNewPendingPledges ignores initial load, known pending IDs, and non-pending pledges', () => {

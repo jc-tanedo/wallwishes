@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg';
 import { Clock, Lock, PenLine, ShieldCheck, Sparkles } from 'lucide-react-native';
-import { DEFAULT_KIOSK_CONFIG, DEFAULT_PLEDGE_STATEMENT } from '@wallwishes/session-config';
+import { DEFAULT_KIOSK_CONFIG } from '@wallwishes/session-config';
+import { REVIEW_ANIMATION_OPTIONS, resolveSubmissionDefaults } from '@wallwishes/review';
 import { FIELDS_CONFIG_KEYS, getWallStyleOption } from '@wallwishes/types';
 import {
   resolveEffectivePreviewMode,
@@ -24,6 +25,39 @@ export function WallWizardPreview({
   onPreviewModeChange: (mode: WizardPreviewMode) => void;
 }) {
   const { palette } = useAppTheme();
+  const [selectedRating, setSelectedRating] = useState<number | null>(4);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const revealOpacity = useRef(new Animated.Value(1)).current;
+  const revealOffset = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((value) => {
+      if (active) setReducedMotion(value);
+    }).catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (draft.submission_type !== 'textarea') return;
+    if (reducedMotion) {
+      revealOpacity.setValue(1);
+      revealOffset.setValue(0);
+      return;
+    }
+    revealOpacity.setValue(0.25);
+    revealOffset.setValue(8);
+    const reveal = Animated.parallel([
+      Animated.timing(revealOpacity, { toValue: 1, duration: draft.review_animation === 'typewriter' ? 650 : 900, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(revealOffset, { toValue: 0, duration: 900, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+    ]);
+    reveal.start();
+    return () => reveal.stop();
+  }, [draft.submission_type, draft.review_animation, reducedMotion, revealOpacity, revealOffset]);
   const screenPalette = useMemo(
     () => buildM3Palette(draft.seed_color, draft.default_theme),
     [draft.seed_color, draft.default_theme]
@@ -33,15 +67,19 @@ export function WallWizardPreview({
   const styleOption = getWallStyleOption(wallStyle);
   const isClassic = wallStyle === 'classic';
   const isCollage = draft.engagement_config.wall_layout === 'collage';
-  const displayTitle = draft.title.trim() || 'Community Pledge Wall';
-  const displayPrompt = draft.pledge_statement.trim() || DEFAULT_PLEDGE_STATEMENT;
+  const defaults = resolveSubmissionDefaults(draft.submission_type);
+  const displayTitle = draft.title.trim() || defaults.title;
+  const displayPrompt = draft.pledge_statement.trim() || defaults.prompt;
+  const selectedReveal = REVIEW_ANIMATION_OPTIONS.find(
+    (option) => option.value === draft.review_animation
+  );
   const effectivePreviewMode = resolveEffectivePreviewMode(
     previewMode,
     draft.kiosk_config.attract_enabled
   );
   const showNameOnWall = draft.show_pledge_names && draft.fields_config.name.enabled;
   const attractHeadline =
-    draft.kiosk_config.attract_headline.trim() || DEFAULT_KIOSK_CONFIG.attract_headline;
+    draft.kiosk_config.attract_headline.trim() || defaults.attractHeadline || DEFAULT_KIOSK_CONFIG.attract_headline;
   const attractSubtext = draft.kiosk_config.attract_subtext.trim();
 
   const boardColor = isClassic ? screenPalette.surface : styleOption.preview.board;
@@ -192,6 +230,60 @@ export function WallWizardPreview({
           )}
 
           <View style={styles.svgStage}>
+            {draft.submission_type === 'textarea' ? (
+              <Animated.View style={[styles.reviewSample, { backgroundColor: cardBg, borderColor: cardBorder, opacity: revealOpacity, transform: [{ translateY: revealOffset }] }]}>
+                <View style={styles.reviewArtRow}>
+                  <Svg viewBox="0 0 180 28" width="100%" height={28}>
+                    <Rect x="0" y="0" width="180" height="28" rx="8" fill={cardBg} />
+                    {draft.review_animation === 'constellation' ? (
+                      <>
+                        {[20, 42, 74, 106, 138, 164].map((x, index) => (
+                          <Circle key={x} cx={x} cy={index % 2 ? 8 : 19} r={index === 2 ? 3 : 1.8} fill={styleOption.preview.accent} opacity={0.85} />
+                        ))}
+                        <Path d="M20 19 L42 8 L74 19 L106 8 L138 19 L164 8" fill="none" stroke={styleOption.preview.accent} strokeOpacity={0.45} strokeWidth={1} />
+                      </>
+                    ) : draft.review_animation === 'ink-bloom' ? (
+                      <>
+                        <Circle cx="90" cy="14" r="13" fill={styleOption.preview.accent} opacity={0.12} />
+                        <Circle cx="90" cy="14" r="8" fill={styleOption.preview.accent} opacity={0.22} />
+                        <Circle cx="90" cy="14" r="3" fill={styleOption.preview.accent} />
+                      </>
+                    ) : draft.review_animation === 'handwritten' ? (
+                      <>
+                        <Path d="M18 17 C34 4 43 23 59 12 S83 7 94 16 S119 21 132 10 S151 8 163 15" fill="none" stroke={styleOption.preview.accent} strokeWidth={2.4} strokeLinecap="round" />
+                        <Circle cx="18" cy="17" r={2} fill={styleOption.preview.accent} />
+                      </>
+                    ) : draft.review_animation === 'living-typography' ? (
+                      <>
+                        <Rect x="22" y="10" width="28" height="8" rx={4} fill={styleOption.preview.accent} opacity={0.28} />
+                        <Rect x="56" y="6" width="66" height="16" rx={8} fill={styleOption.preview.accent} opacity={0.62} />
+                        <Rect x="128" y="10" width="30" height="8" rx={4} fill={styleOption.preview.accent} opacity={0.34} />
+                      </>
+                    ) : (
+                      <>
+                        <Rect x="12" y="7" width={draft.review_animation === 'kinetic' ? 48 : 34} height={draft.review_animation === 'kinetic' ? 18 : 14} rx={draft.review_animation === 'sticky-note' ? 2 : draft.review_animation === 'typewriter' ? 0 : 7} fill={styleOption.preview.accent} opacity={0.2} />
+                        <Rect x="52" y="7" width={draft.review_animation === 'kinetic' ? 82 : 74} height={draft.review_animation === 'kinetic' ? 14 : 14} rx={draft.review_animation === 'typewriter' ? 0 : 7} fill={styleOption.preview.accent} opacity={0.52} />
+                        <Rect x="132" y="7" width={draft.review_animation === 'kinetic' ? 28 : 36} height={draft.review_animation === 'kinetic' ? 10 : 14} rx={draft.review_animation === 'sticky-note' ? 2 : draft.review_animation === 'typewriter' ? 0 : 7} fill={styleOption.preview.accent} opacity={0.28} />
+                      </>
+                    )}
+                  </Svg>
+                </View>
+                <Text numberOfLines={2} style={[styles.reviewQuote, { color: inkColor, fontFamily: FONTS.brandBold }]}>
+                  “A beautiful evening that made every guest feel welcome.”
+                </Text>
+                <View style={styles.reviewMetaRow}>
+                  <Text style={[styles.reviewStars, { color: styleOption.preview.accent }]}>★★★★★</Text>
+                  {showNameOnWall && (
+                    <Text numberOfLines={1} style={[styles.reviewName, { color: nameColor, fontFamily: FONTS.bodyMedium }]}>
+                      Elena R.
+                    </Text>
+                  )}
+                </View>
+                <Text numberOfLines={1} style={[styles.reviewRevealLabel, { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyMedium }]}>
+                  {selectedReveal?.label ?? 'Living Typography'}
+                </Text>
+              </Animated.View>
+            ) : (
             <Svg viewBox="0 0 180 86" width="100%" height="100%">
               {wallStyle === 'blueprint' && (
                 <>
@@ -301,6 +393,7 @@ export function WallWizardPreview({
                 );
               })}
             </Svg>
+            )}
           </View>
 
           {draft.engagement_config.show_message_ticker && (
@@ -320,7 +413,9 @@ export function WallWizardPreview({
                   { color: screenPalette.onSurface, fontFamily: FONTS.bodyMedium },
                 ]}
               >
-                “Proud to sign and support!” — Elena R.
+                {draft.submission_type === 'textarea'
+                  ? '“A wonderful experience from start to finish.” — Elena R.'
+                  : '“Proud to sign and support!” — Elena R.'}
               </Text>
             </View>
           )}
@@ -479,17 +574,51 @@ export function WallWizardPreview({
             </View>
           )}
 
-          <View style={styles.sigPad}>
-            <Svg viewBox="0 0 180 42" width={150} height={34}>
-              <Path
-                d="M 14 29 Q 36 8 64 25 T 118 19 T 166 22"
-                fill="none"
-                stroke="#111827"
-                strokeWidth={3}
-                strokeLinecap="round"
-              />
-            </Svg>
-          </View>
+          {draft.submission_type === 'textarea' ? (
+            <View style={[styles.reviewInput, { borderColor: screenPalette.outlineVariant, backgroundColor: screenPalette.surfaceContainerLowest }]}>
+              <Text style={[styles.reviewInputLabel, { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyMedium }]}>Your review</Text>
+              <Text numberOfLines={2} style={[styles.reviewInputText, { color: screenPalette.onSurface, fontFamily: FONTS.bodyRegular }]}>
+                The team made the whole evening feel effortless. I would happily come back!
+              </Text>
+              <Text style={[styles.reviewCount, { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyRegular }]}>76 / 400 characters</Text>
+            </View>
+          ) : (
+            <View style={styles.sigPad}>
+              <Svg viewBox="0 0 180 42" width={150} height={34}>
+                <Path
+                  d="M 14 29 Q 36 8 64 25 T 118 19 T 166 22"
+                  fill="none"
+                  stroke="#111827"
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                />
+              </Svg>
+            </View>
+          )}
+
+          {draft.submission_type === 'textarea' && (
+            <View style={styles.ratingRow}>
+              <Text style={[styles.ratingLabel, { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyMedium }]}>Optional rating</Text>
+              <View style={styles.ratingStars}>
+                {[1, 2, 3, 4, 5].map((rating) => (
+                  <Pressable
+                    key={rating}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${rating} star${rating === 1 ? '' : 's'}${selectedRating === rating ? ', selected' : ''}`}
+                    onPress={() => setSelectedRating(selectedRating === rating ? null : rating)}
+                    hitSlop={4}
+                  >
+                    <Text style={[styles.ratingStar, { color: rating <= (selectedRating ?? 0) ? '#D18A20' : screenPalette.outlineVariant }]}>★</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {selectedRating !== null && (
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear star rating" onPress={() => setSelectedRating(null)}>
+                  <Text style={[styles.clearRating, { color: screenPalette.primary, fontFamily: FONTS.bodyMedium }]}>Clear</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
 
           <View style={styles.kioskFooter}>
             <View style={styles.kioskBadges}>
@@ -523,7 +652,7 @@ export function WallWizardPreview({
             </View>
             <View style={[styles.submitPill, { backgroundColor: screenPalette.primary }]}>
               <Text style={[styles.submitPillText, { color: screenPalette.onPrimary, fontFamily: FONTS.brandBold }]}>
-                Sign & Join
+                {draft.submission_type === 'textarea' ? 'Share Review' : 'Sign & Join'}
               </Text>
             </View>
           </View>
@@ -636,9 +765,44 @@ const styles = StyleSheet.create({
     fontSize: 9,
   },
   svgStage: {
-    height: 114,
+    minHeight: 114,
     paddingHorizontal: 4,
     paddingVertical: 4,
+    justifyContent: 'center',
+  },
+  reviewSample: {
+    alignSelf: 'center',
+    width: '92%',
+    maxWidth: 320,
+    minHeight: 102,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    gap: 2,
+  },
+  reviewArtRow: {
+    height: 21,
+  },
+  reviewQuote: {
+    fontSize: 10,
+    lineHeight: 13,
+  },
+  reviewMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  reviewStars: {
+    fontSize: 10,
+    letterSpacing: 1,
+  },
+  reviewName: {
+    fontSize: 9,
+  },
+  reviewRevealLabel: {
+    fontSize: 8,
+    letterSpacing: 0.3,
   },
   tickerBar: {
     marginHorizontal: 10,
@@ -753,6 +917,43 @@ const styles = StyleSheet.create({
   },
   kioskFieldText: {
     fontSize: 10,
+  },
+  reviewInput: {
+    minHeight: 58,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 3,
+  },
+  reviewInputLabel: {
+    fontSize: 9,
+  },
+  reviewInputText: {
+    fontSize: 10,
+    lineHeight: 13,
+  },
+  reviewCount: {
+    fontSize: 8,
+    textAlign: 'right',
+  },
+  ratingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  ratingLabel: {
+    fontSize: 9,
+  },
+  ratingStars: {
+    flexDirection: 'row',
+    gap: 2,
+  },
+  ratingStar: {
+    fontSize: 15,
+  },
+  clearRating: {
+    fontSize: 9,
   },
   sigPad: {
     height: 48,

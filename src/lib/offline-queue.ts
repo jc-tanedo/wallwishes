@@ -6,6 +6,8 @@ export interface QueuedPledgePayload {
   email: string | null;
   phone: string | null;
   message: string | null;
+  review_text?: string | null;
+  rating?: number | null;
   paths: string[];
 }
 

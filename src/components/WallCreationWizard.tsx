@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, type Dispatch, type SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import {
   Button,
   ButtonGroup,
@@ -9,6 +9,7 @@ import {
   LinearProgressIndicator,
   LoadingIndicator,
   Switch,
+  TextField,
   useSnackbar,
 } from 'm3-expressive-react';
 import { ArrowLeft, ArrowRight, Check, Shield } from 'lucide-react';
@@ -26,6 +27,7 @@ import {
 } from '@/components/SessionSettingsFields';
 import { WallWizardPreview } from '@/components/WallWizardPreview';
 import { DEFAULT_PLEDGE_STATEMENT, SESSION_PRESETS } from '@/lib/session-config';
+import { DEFAULT_REVIEW_ANIMATION, REVIEW_ANIMATION_OPTIONS, REVIEW_UPGRADE_MESSAGE, supportsReviewWalls, type ReviewAnimation, type SubmissionType } from '@/lib/review';
 import {
   DEFAULT_ENGAGEMENT_CONFIG,
   DEFAULT_FIELDS_CONFIG,
@@ -44,11 +46,13 @@ import {
   WALL_WIZARD_PRESET_CARDS,
   WALL_WIZARD_STEP_META,
   WALL_WIZARD_STEPS,
+  applyWizardPreset,
   buildWizardReviewSummary,
   getNextWizardStep,
   getPreviousWizardStep,
   getWizardStepIndex,
   validateWizardStep,
+  switchWizardSubmissionType,
   type WallWizardDraft,
   type WallWizardStepId,
   type WizardPreviewMode,
@@ -69,6 +73,8 @@ export function WallCreationWizard({
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [creating, setCreating] = useState(false);
 
+  const [submissionType, setSubmissionType] = useState<SubmissionType>('illustration');
+  const [reviewAnimation, setReviewAnimation] = useState<ReviewAnimation>(DEFAULT_REVIEW_ANIMATION);
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [pledgeStatement, setPledgeStatement] = useState(DEFAULT_PLEDGE_STATEMENT);
@@ -84,6 +90,8 @@ export function WallCreationWizard({
   const [fieldsConfig, setFieldsConfig] = useState<FieldsConfig>(DEFAULT_FIELDS_CONFIG);
 
   const draft: WallWizardDraft = {
+    submission_type: submissionType,
+    review_animation: reviewAnimation,
     title,
     subtitle,
     pledge_statement: pledgeStatement,
@@ -97,6 +105,15 @@ export function WallCreationWizard({
     kiosk_config: kioskConfig,
     engagement_config: engagementConfig,
     fields_config: fieldsConfig,
+  };
+
+  const changeSubmissionType = (nextType: SubmissionType) => {
+    const next = switchWizardSubmissionType(draft, nextType);
+    setSubmissionType(next.submission_type);
+    setTitle(next.title);
+    setPledgeStatement(next.pledge_statement);
+    setKioskConfig(next.kiosk_config);
+    setEngagementConfig(next.engagement_config);
   };
 
   const isThemedStyle = Boolean(getWallStyle(engagementConfig.wall_style));
@@ -130,7 +147,7 @@ export function WallCreationWizard({
   };
 
   const applyPreset = (name: keyof typeof SESSION_PRESETS) => {
-    const preset = SESSION_PRESETS[name];
+    const preset = applyWizardPreset(draft, name);
     setActivePreset(name);
     setFloatingSignatures(preset.floating_signatures);
     setShowShowcaseHeader(preset.show_showcase_header);
@@ -200,10 +217,19 @@ export function WallCreationWizard({
 
     setCreating(true);
     try {
+      if (submissionType === 'textarea') {
+        const health = await fetch(withBasePath('/api/health'), { cache: 'no-store' });
+        if (!await supportsReviewWalls(health)) {
+          void show(REVIEW_UPGRADE_MESSAGE);
+          return;
+        }
+      }
       const res = await fetch(withBasePath('/api/sessions'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          submission_type: submissionType,
+          review_animation: reviewAnimation,
           title: title.trim() || undefined,
           subtitle: subtitle.trim(),
           pledge_statement: pledgeStatement.trim() || undefined,
@@ -222,12 +248,12 @@ export function WallCreationWizard({
 
       const data = await res.json();
       if (!res.ok) {
-        void show(data.error || 'Failed to create pledge wall');
+        void show(data.error || 'Failed to create wall');
         return;
       }
 
       onCreated(data);
-      void show('Pledge wall created and saved');
+      void show(submissionType === 'textarea' ? 'Review wall created and saved' : 'Pledge wall created and saved');
     } catch {
       void show('Network error while creating session');
     } finally {
@@ -269,7 +295,7 @@ export function WallCreationWizard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-brand text-2xl font-bold text-[var(--md-sys-color-on-surface)]">
-                Create a Pledge Wall
+                Create a Pledge or Review Wall
               </h2>
               <p className="mt-0.5 text-sm text-[var(--md-sys-color-on-surface-variant)]">
                 Follow each step and watch the live preview update on the right.
@@ -402,6 +428,7 @@ export function WallCreationWizard({
                         setDraftTitle={setTitle}
                         setDraftSubtitle={setSubtitle}
                         setDraftStatement={setPledgeStatement}
+                        submissionType={submissionType}
                         optional
                       />
                     </div>
@@ -497,14 +524,14 @@ export function WallCreationWizard({
                         />
                       </label>
                       <label className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 py-3 text-xs font-semibold">
-                        <span>Show signer names</span>
+                        <span>{submissionType === 'textarea' ? 'Show reviewer names' : 'Show signer names'}</span>
                         <Switch
                           selected={showPledgeNames}
                           onChange={(_ev, value) => setShowPledgeNames(value)}
                         />
                       </label>
                       <label className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 py-3 text-xs font-semibold">
-                        <span>Floating ink{isThemedStyle ? ' (Classic)' : ''}</span>
+                        <span>{submissionType === 'textarea' ? 'Floating reviews' : 'Floating ink'}{isThemedStyle ? ' (Classic)' : ''}</span>
                         <Switch
                           disabled={isThemedStyle}
                           selected={!isThemedStyle && floatingSignatures}
@@ -517,18 +544,48 @@ export function WallCreationWizard({
 
                 {activeStep === 'guests' && (
                   <>
+                    <fieldset className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
+                      <legend className="px-1 text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">Submission Type</legend>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {([
+                          ['illustration', 'Illustration', 'Draw a signature that comes to life on your wall.'],
+                          ['textarea', 'Textarea', 'Write a review, with an optional star rating and animated wall reveal.'],
+                        ] as const).map(([value, label, description]) => (
+                          <button key={value} type="button" aria-pressed={submissionType === value} onClick={() => { changeSubmissionType(value); setPreviewMode(value === 'textarea' ? 'wall' : 'kiosk'); }} className={`rounded-xl border p-3 text-left transition-colors ${submissionType === value ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-secondary-container)]/50' : 'border-[var(--md-sys-color-outline-variant)]'}`}>
+                            <span className="block font-semibold">{label}</span><span className="mt-1 block text-xs text-[var(--md-sys-color-on-surface-variant)]">{description}</span>
+                          </button>
+                        ))}
+                      </div>
+                      {submissionType === 'textarea' && <>
+                        <label htmlFor="review-animation" className="text-sm font-semibold">Review Reveal Style</label>
+                        <select id="review-animation" value={reviewAnimation} onChange={(event) => { setReviewAnimation(event.target.value as ReviewAnimation); setPreviewMode('wall'); }} className="rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3 py-2 text-sm">
+                          {REVIEW_ANIMATION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                        <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{REVIEW_ANIMATION_OPTIONS.find(({ value }) => value === reviewAnimation)?.description} This choice is fixed after creation.</p>
+                      </>}
+                    </fieldset>
                     <div className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
                       <div>
                         <div className="text-sm font-semibold">What Guests Fill Out</div>
                         <p className="mt-0.5 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                          Signature is always included. Tap any field to show or hide it on the kiosk.
+                          {submissionType === 'textarea' ? 'Written reviews are always included.' : 'Signatures are always included.'} Tap any field to show or hide it on the kiosk.
                         </p>
                       </div>
                       <SessionIntakeFields
                         fields={fieldsConfig}
                         onChange={updateFieldConfig}
                         compact
+                        submissionType={submissionType}
                       />
+                      {fieldsConfig.message.enabled && (
+                        <TextField
+                          variant="outlined"
+                          style={{ minWidth: 0 }}
+                          label={submissionType === 'textarea' ? 'Extra Review Note Label' : 'Message Field Label'}
+                          value={fieldsConfig.message.label}
+                          onChange={(event) => updateFieldConfig('message', { label: event.target.value })}
+                        />
+                      )}
                       <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
                         Email and phone numbers are saved for organizer exports only and never displayed on the big screen.
                       </p>
@@ -538,6 +595,7 @@ export function WallCreationWizard({
                       engagementConfig={engagementConfig}
                       setEngagementConfig={setEngagementConfig}
                       showLayout={false}
+                      submissionType={submissionType}
                     />
 
                     <DisclosureSection
@@ -553,6 +611,7 @@ export function WallCreationWizard({
                         setKioskConfig={handleKioskConfigChange}
                         requireModeration={requireModeration}
                         setRequireModeration={setRequireModeration}
+                        customAttractText
                       />
                     </DisclosureSection>
                   </>
@@ -590,7 +649,7 @@ export function WallCreationWizard({
                       ))}
                     </div>
                     <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                      Ready to go! You can still tweak any setting, moderate pledges, or change wall styles live in Admin after creating your session.
+                      After launch, you can moderate submissions and adjust the wall’s appearance in Admin.
                     </p>
                   </div>
                 )}
@@ -603,7 +662,6 @@ export function WallCreationWizard({
               draft={draft}
               previewMode={previewMode}
               onPreviewModeChange={setPreviewMode}
-              activeStep={activeStep}
             />
           </div>
         </div>
@@ -662,7 +720,7 @@ export function WallCreationWizard({
                   )
                 }
               >
-                {creating ? 'Creating Session…' : 'Create Pledge Wall'}
+                {creating ? 'Creating Session…' : submissionType === 'textarea' ? 'Create Review Wall' : 'Create Pledge Wall'}
               </Button>
             )}
           </div>

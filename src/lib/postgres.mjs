@@ -92,10 +92,14 @@ export async function applySchema(db) {
     ADD COLUMN IF NOT EXISTS require_moderation BOOLEAN NOT NULL DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS kiosk_config JSONB,
     ADD COLUMN IF NOT EXISTS engagement_config JSONB,
+    ADD COLUMN IF NOT EXISTS submission_type TEXT NOT NULL DEFAULT 'illustration',
+    ADD COLUMN IF NOT EXISTS review_animation TEXT NOT NULL DEFAULT 'living-typography',
     ADD COLUMN IF NOT EXISTS archived_at TEXT`);
   await db.query('CREATE TABLE IF NOT EXISTS pledges (' + PLEDGES_COLUMNS + ', seq BIGSERIAL)');
   await db.query(`ALTER TABLE pledges
-    ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'approved'`);
+    ADD COLUMN IF NOT EXISTS moderation_status TEXT NOT NULL DEFAULT 'approved',
+    ADD COLUMN IF NOT EXISTS review_text TEXT,
+    ADD COLUMN IF NOT EXISTS rating SMALLINT`);
   await db.query(
     'CREATE INDEX IF NOT EXISTS idx_pledges_session_order ON pledges(session_id, created_at, seq)'
   );

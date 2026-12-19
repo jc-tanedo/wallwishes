@@ -1,4 +1,5 @@
 import type { PledgeRecord, SessionAdmin } from './types';
+import { REVIEW_CLIENT_HEADER } from './review';
 import { withBasePath } from './url';
 
 export class OrganizerRequestError extends Error {
@@ -25,7 +26,7 @@ export function createOrganizerClient(
   const pledgePath = (id: string) => `/pledges/${encodeURIComponent(id)}`;
 
   async function request(tail: string, method = 'GET', body?: object) {
-    const headers = new Headers();
+    const headers = new Headers({ [REVIEW_CLIENT_HEADER]: '1' });
     if (key) headers.set('x-admin-token', key);
     if (body) headers.set('Content-Type', 'application/json');
     const response = await transport(path + tail, { method, headers, body: body && JSON.stringify(body) });
@@ -67,6 +68,7 @@ export function createOrganizerClient(
         `/export?${new URLSearchParams({ format: 'access-card', ...(baseUrl ? { baseUrl } : {}) })}`,
         `wallwishes-${sessionId}-access-card.png`
       ),
+    artwork: (id: string) => attachment(pledgePath(id) + '/artwork?format=svg', `review-${id}.svg`),
     signature: (id: string) => attachment(pledgePath(id) + '/signature?format=svg', `signature-${id}.svg`),
   };
 }

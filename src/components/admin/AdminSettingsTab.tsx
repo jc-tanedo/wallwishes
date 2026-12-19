@@ -82,7 +82,7 @@ export function AdminSettingsTab({ session, savingSettings, saveSessionSettings,
         >
           <h2 className="font-brand text-xl font-bold">Branding &amp; Theme</h2>
           <SessionBrandingFields title={draft.title} subtitle={draft.subtitle} statement={draft.pledge_statement}
-            setDraftTitle={bindField('title')} setDraftSubtitle={bindField('subtitle')} setDraftStatement={bindField('pledge_statement')} />
+            setDraftTitle={bindField('title')} setDraftSubtitle={bindField('subtitle')} setDraftStatement={bindField('pledge_statement')} submissionType={session.submission_type ?? 'illustration'} />
           <LogoUploader value={draft.logo_data_url} onChange={bindField('logo_data_url')} />
 
           <SeedColorPicker
@@ -251,7 +251,7 @@ export function AdminSettingsTab({ session, savingSettings, saveSessionSettings,
               Attendee Engagement &amp; Shareability
             </h2>
           </div>
-          <SessionEngagementFields engagementConfig={draft.engagement_config} setEngagementConfig={bindField('engagement_config')} />
+          <SessionEngagementFields engagementConfig={draft.engagement_config} setEngagementConfig={bindField('engagement_config')} submissionType={session.submission_type ?? 'illustration'} />
         </Card>
 
         <Card
@@ -259,7 +259,7 @@ export function AdminSettingsTab({ session, savingSettings, saveSessionSettings,
           className="flex flex-col gap-4 rounded-[24px] p-6 bg-[var(--md-sys-color-surface-container-low)]"
         >
           <h2 className="font-brand text-xl font-bold">Intake Form Fields</h2>
-          <SessionIntakeFields fields={draft.fields_config} onChange={updateFieldConfig} />
+          <SessionIntakeFields fields={draft.fields_config} onChange={updateFieldConfig} submissionType={session.submission_type ?? 'illustration'} />
         </Card>
 
         <Card variant="outlined" className="flex flex-wrap items-center justify-between gap-4 rounded-[24px] p-6">

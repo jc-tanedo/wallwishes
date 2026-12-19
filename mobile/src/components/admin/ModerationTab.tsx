@@ -31,6 +31,33 @@ function formatTimestamp(iso: string): string {
   return date.toLocaleString();
 }
 
+function ReviewContent({
+  reviewText,
+  rating,
+  palette,
+}: {
+  reviewText?: string | null;
+  rating?: number | null;
+  palette: ReturnType<typeof useAppTheme>['palette'];
+}) {
+  return (
+    <View
+      accessible
+      accessibilityLabel={`Review${rating == null ? '' : `, ${rating} out of 5 stars`}${reviewText ? `: ${reviewText}` : ''}`}
+      style={[styles.reviewBox, { backgroundColor: palette.surfaceContainer }]}
+    >
+      {rating != null ? (
+        <Text style={[styles.ratingText, { color: palette.primary, fontFamily: FONTS.bodyBold }]}>
+          {'★'.repeat(Math.max(0, Math.min(5, Math.round(rating))))}{'☆'.repeat(5 - Math.max(0, Math.min(5, Math.round(rating))))} {rating}/5
+        </Text>
+      ) : null}
+      <Text selectable style={[styles.reviewText, { color: palette.onSurface, fontFamily: FONTS.bodyRegular }]}>
+        {reviewText || 'No written review'}
+      </Text>
+    </View>
+  );
+}
+
 export function ModerationTab() {
   const { palette } = useAppTheme();
   const {
@@ -62,6 +89,8 @@ export function ModerationTab() {
     [pledges]
   );
 
+  const isReviewMode = session?.submission_type === 'textarea';
+  const itemLabelPlural = isReviewMode ? 'reviews' : 'pledges';
   const showPendingFilter = Boolean(session?.require_moderation || pendingPledges.length > 0);
 
   const filteredPledges = useMemo(() => {
@@ -79,6 +108,7 @@ export function ModerationTab() {
         if (!q) return true;
         return (
           p.name.toLowerCase().includes(q) ||
+          (p.review_text?.toLowerCase().includes(q) ?? false) ||
           (p.organization?.toLowerCase().includes(q) ?? false) ||
           (p.email?.toLowerCase().includes(q) ?? false) ||
           (p.message?.toLowerCase().includes(q) ?? false)
@@ -297,14 +327,13 @@ export function ModerationTab() {
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.queueSigFrame,
-                      { borderColor: palette.outlineVariant },
-                    ]}
-                  >
-                    <SignatureSvg strokeData={pending.signature_strokes} inkColor="#111827" />
-                  </View>
+                  {isReviewMode ? (
+                    <ReviewContent reviewText={pending.review_text} rating={pending.rating} palette={palette} />
+                  ) : (
+                    <View style={[styles.queueSigFrame, { borderColor: palette.outlineVariant }]}>
+                      <SignatureSvg strokeData={pending.signature_strokes} inkColor="#111827" />
+                    </View>
+                  )}
 
                   <View style={styles.queueMeta}>
                     <Text
@@ -329,13 +358,13 @@ export function ModerationTab() {
                     ) : null}
                     {pending.message ? (
                       <Text
-                        numberOfLines={2}
+                        numberOfLines={isReviewMode ? undefined : 2}
                         style={[
                           styles.pledgeMessage,
                           { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
                         ]}
                       >
-                        “{pending.message}”
+                        {isReviewMode && 'Extra note · '}“{pending.message}”
                       </Text>
                     ) : null}
                   </View>
@@ -374,8 +403,8 @@ export function ModerationTab() {
       {/* Search & Filter Toolbar */}
       <View style={styles.toolbar}>
         <M3TextField
-          label="Search pledges"
-          placeholder="Name, organization, email, message…"
+          label={`Search ${itemLabelPlural}`}
+          placeholder={isReviewMode ? 'Name, organization, email, review…' : 'Name, organization, email, message…'}
           value={searchQuery}
           onChangeText={setSearchQuery}
           autoCapitalize="none"
@@ -437,8 +466,8 @@ export function ModerationTab() {
             ]}
           >
             {pledges.length === 0
-              ? 'No pledges submitted yet. Open the Pledge Kiosk to collect your first signature.'
-              : 'No pledges match your current search/filter.'}
+              ? `No ${itemLabelPlural} submitted yet.`
+              : `No ${itemLabelPlural} match your current search/filter.`}
           </Text>
         </M3Card>
       ) : (
@@ -473,9 +502,13 @@ export function ModerationTab() {
 
             return (
               <M3Card key={pledge.id} style={styles.pledgeCard}>
-                <View style={[styles.sigFrame, { borderColor: palette.outlineVariant }]}>
-                  <SignatureSvg strokeData={pledge.signature_strokes} inkColor="#111827" />
-                </View>
+                {isReviewMode ? (
+                  <ReviewContent reviewText={pledge.review_text} rating={pledge.rating} palette={palette} />
+                ) : (
+                  <View style={[styles.sigFrame, { borderColor: palette.outlineVariant }]}>
+                    <SignatureSvg strokeData={pledge.signature_strokes} inkColor="#111827" />
+                  </View>
+                )}
 
                 <View style={styles.pledgeHeader}>
                   <View style={styles.pledgeTitleWrap}>
@@ -542,7 +575,7 @@ export function ModerationTab() {
                           { color: palette.onSurface, fontFamily: FONTS.bodyRegular },
                         ]}
                       >
-                        “{pledge.message}”
+                        {isReviewMode && 'Extra note · '}“{pledge.message}”
                       </Text>
                     ) : null}
                   </View>
@@ -565,7 +598,7 @@ export function ModerationTab() {
                         { color: palette.onSurface, fontFamily: FONTS.bodyMedium },
                       ]}
                     >
-                      Live on Wall
+                      {isReviewMode ? 'Show Review on Wall' : 'Live on Wall'}
                     </Text>
                     <Switch
                       accessibilityLabel={`Show ${pledge.name || 'unnamed pledge'} on showcase wall`}
@@ -727,9 +760,9 @@ export function ModerationTab() {
         >
           Permanently remove{' '}
           <Text style={{ color: palette.onSurface, fontFamily: FONTS.bodyBold }}>
-            {deleteTarget?.name || 'this pledge'}
+            {deleteTarget?.name || (isReviewMode ? 'this review' : 'this pledge')}
           </Text>{' '}
-          and its signature from this pledge wall?
+          {isReviewMode ? 'from this review wall?' : 'and its signature from this pledge wall?'}
         </Text>
       </M3Dialog>
     </View>
@@ -914,6 +947,18 @@ const styles = StyleSheet.create({
   },
   detailText: {
     fontSize: 12,
+  },
+  reviewBox: {
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
+  },
+  ratingText: {
+    fontSize: 15,
+  },
+  reviewText: {
+    fontSize: 14,
+    lineHeight: 21,
   },
   pledgeMessage: {
     fontSize: 13,

@@ -1,6 +1,7 @@
 import { generateColorScheme } from 'm3-expressive-react';
 import { formatHashtag } from './engagement';
 import { escapeXml, fitSignatureSvg, truncateText } from './signature-vector';
+import { buildReviewSvg } from './review-svg';
 import type { PledgePublic, SessionPublic, ThemeMode } from './types';
 
 export const KEEPSAKE_WIDTH = 1920;
@@ -189,7 +190,7 @@ export function buildKeepsakeCardSvg(
   // Content strings
   const hashtag = formatHashtag(session.engagement_config?.keepsake_hashtag ?? '');
   const rawHeadline =
-    session.engagement_config?.keepsake_headline?.trim() || 'I signed the pledge wall!';
+    session.engagement_config?.keepsake_headline?.trim() || (session.submission_type === 'textarea' ? 'I shared a review!' : 'I signed the pledge wall!');
   const headlineUpper = truncateText(rawHeadline, 42).toUpperCase();
   const displayTitle = truncateText(session.title.trim() || 'Pledge Wall', 58);
   const displaySubtitle = session.subtitle?.trim()
@@ -203,7 +204,10 @@ export function buildKeepsakeCardSvg(
   const displayOrg = pledge.organization?.trim()
     ? truncateText(pledge.organization.trim(), 56)
     : '';
-  const rawQuote = pledge.message?.trim() || session.pledge_statement?.trim() || '';
+  const isReview = session.submission_type === 'textarea' || pledge.review_text != null || pledge.signature_strokes.paths.length === 0;
+  const rawQuote = isReview
+    ? ''
+    : pledge.message?.trim() || session.pledge_statement?.trim() || '';
   const [quoteLine1, quoteLine2] = rawQuote
     ? splitMessageLines(`“${rawQuote}”`, 68)
     : ['', ''];
@@ -368,16 +372,9 @@ export function buildKeepsakeCardSvg(
     `  <circle cx="${cx}" cy="${sigY + sigH / 2}" r="${Math.round(Math.min(sigH * 0.34, 110))}" fill="none" stroke="${eyebrowColor}" stroke-width="1.5" stroke-opacity="0.045" />`,
     `  <circle cx="${cx}" cy="${sigY + sigH / 2}" r="${Math.round(Math.min(sigH * 0.25, 80))}" fill="none" stroke="${eyebrowColor}" stroke-width="1" stroke-dasharray="4 6" stroke-opacity="0.045" />`,
     `  <line x1="${sigX + 80}" y1="${sigBottom - 28}" x2="${sigX + sigW - 80}" y2="${sigBottom - 28}" stroke="${signatureInk}" stroke-width="1" stroke-opacity="${isDark ? '0.16' : '0.14'}" />`,
-    fitSignatureSvg(
-      pledge.signature_strokes,
-      {
-        x: sigX + 90,
-        y: sigY + 24,
-        width: sigW - 180,
-        height: sigH - 64,
-      },
-      signatureInk
-    ),
+    isReview
+      ? buildReviewSvg(pledge.review_text ?? '', pledge.rating, { x: sigX + 90, y: sigY + 24, width: sigW - 180, height: sigH - 64, inkColor: signatureInk, compact: true })
+      : fitSignatureSvg(pledge.signature_strokes, { x: sigX + 90, y: sigY + 24, width: sigW - 180, height: sigH - 64 }, signatureInk),
   ];
 
   // Centered signer attribution & quote band
@@ -412,7 +409,7 @@ export function buildKeepsakeCardSvg(
     );
   } else {
     parts.push(
-      `  <text x="152" y="${footerCenterY + 5}" font-family="${SANS_FONT}" font-weight="700" font-size="15" letter-spacing="2.6" fill="${mutedColor}">OFFICIAL DIGITAL PLEDGE</text>`
+      `  <text x="152" y="${footerCenterY + 5}" font-family="${SANS_FONT}" font-weight="700" font-size="15" letter-spacing="2.6" fill="${mutedColor}">${isReview ? 'OFFICIAL DIGITAL REVIEW' : 'OFFICIAL DIGITAL PLEDGE'}</text>`
     );
   }
 
