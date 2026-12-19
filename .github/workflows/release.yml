@@ -105,6 +105,7 @@ jobs:
           gh release upload "$RELEASE_TAG" "$target_apk" --clobber
 
   cleanup-apks:
+    if: (inputs.tag || github.ref_name) != 'v0.6.2'
     needs: publish
     runs-on: [self-hosted, linux, x64, wallwishes-android]
     steps:
