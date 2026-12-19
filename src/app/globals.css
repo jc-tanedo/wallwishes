@@ -220,6 +220,37 @@ h4,
   margin-top: 0.4rem;
 }
 
+/* Let the sample reviews determine the board height, including the attribution. */
+.wizard-review-board {
+  container-type: inline-size;
+}
+
+@container (max-width: 16rem) {
+  .wizard-review-board [data-review-grid] {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wizard-review-board .review-reveal-card {
+  padding: clamp(1rem, 3cqi, 1.15rem) 6%;
+  font-size: clamp(0.625rem, 2.8cqi, 0.8rem);
+  line-height: 1.25;
+}
+
+.wizard-review-board .review-reveal-card > div:first-child {
+  gap: 0.25rem;
+}
+
+.wizard-review-board .review-reveal-card p {
+  font-size: clamp(0.6875rem, 7cqi, 0.875rem);
+  margin-bottom: auto;
+}
+
+.wizard-review-board .review-reveal-card footer span {
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wall-fx-sheen,
   .wall-fx-scan,

@@ -67,8 +67,8 @@ export function WallCreationWizard({
   const { setMode, seedColor, setSeedColor } = useAppTheme();
   const { show } = useSnackbar();
 
-  const [activeStep, setActiveStep] = useState<WallWizardStepId>('basics');
-  const [previewMode, setPreviewMode] = useState<WizardPreviewMode>('wall');
+  const [activeStep, setActiveStep] = useState<WallWizardStepId>(WALL_WIZARD_STEPS[0]);
+  const [previewMode, setPreviewMode] = useState<WizardPreviewMode>(WALL_WIZARD_STEP_META[0].defaultPreview);
   const [activePreset, setActivePreset] = useState<keyof typeof SESSION_PRESETS>('standard');
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -298,7 +298,7 @@ export function WallCreationWizard({
                 Create a Pledge or Review Wall
               </h2>
               <p className="mt-0.5 text-sm text-[var(--md-sys-color-on-surface-variant)]">
-                Follow each step and watch the live preview update on the right.
+                Follow each step and watch the live preview update.
               </p>
             </div>
             <span className="rounded-full bg-[var(--md-sys-color-secondary-container)] px-3 py-1 font-brand text-xs font-bold text-[var(--md-sys-color-on-secondary-container)]">
@@ -315,7 +315,7 @@ export function WallCreationWizard({
           <div
             role="tablist"
             aria-label="Wall creation steps"
-            className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+            className="flex flex-wrap gap-2 lg:grid lg:grid-cols-5"
           >
             {WALL_WIZARD_STEP_META.map((meta) => {
               const isCurrent = meta.id === activeStep;
@@ -376,6 +376,29 @@ export function WallCreationWizard({
                 transition={{ duration: reduceMotion ? 0.12 : 0.2, ease: [0.2, 0, 0, 1] }}
                 className="flex flex-col gap-5"
               >
+                {activeStep === 'mode' && (
+                  <fieldset className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
+                    <legend className="px-1 text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">Submission Type</legend>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {([
+                        ['illustration', 'Illustration', 'Draw a signature that comes to life on your wall.'],
+                        ['textarea', 'Textarea', 'Write a review, with an optional star rating and animated wall reveal.'],
+                      ] as const).map(([value, label, description]) => (
+                        <button key={value} type="button" aria-pressed={submissionType === value} onClick={() => changeSubmissionType(value)} className={`rounded-xl border p-3 text-left transition-colors ${submissionType === value ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-secondary-container)]/50' : 'border-[var(--md-sys-color-outline-variant)]'}`}>
+                          <span className="block font-semibold">{label}</span><span className="mt-1 block text-xs text-[var(--md-sys-color-on-surface-variant)]">{description}</span>
+                        </button>
+                      ))}
+                    </div>
+                    {submissionType === 'textarea' && <>
+                      <label htmlFor="review-animation" className="text-sm font-semibold">Review Reveal Style</label>
+                      <select id="review-animation" value={reviewAnimation} onChange={(event) => { setReviewAnimation(event.target.value as ReviewAnimation); setPreviewMode('wall'); }} className="min-w-0 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3 py-2 text-sm">
+                        {REVIEW_ANIMATION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      </select>
+                      <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{REVIEW_ANIMATION_OPTIONS.find(({ value }) => value === reviewAnimation)?.description} This choice is fixed after creation.</p>
+                    </>}
+                  </fieldset>
+                )}
+
                 {activeStep === 'basics' && (
                   <>
                     <div className="flex flex-col gap-2">
@@ -544,26 +567,6 @@ export function WallCreationWizard({
 
                 {activeStep === 'guests' && (
                   <>
-                    <fieldset className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
-                      <legend className="px-1 text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">Submission Type</legend>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        {([
-                          ['illustration', 'Illustration', 'Draw a signature that comes to life on your wall.'],
-                          ['textarea', 'Textarea', 'Write a review, with an optional star rating and animated wall reveal.'],
-                        ] as const).map(([value, label, description]) => (
-                          <button key={value} type="button" aria-pressed={submissionType === value} onClick={() => { changeSubmissionType(value); setPreviewMode(value === 'textarea' ? 'wall' : 'kiosk'); }} className={`rounded-xl border p-3 text-left transition-colors ${submissionType === value ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-secondary-container)]/50' : 'border-[var(--md-sys-color-outline-variant)]'}`}>
-                            <span className="block font-semibold">{label}</span><span className="mt-1 block text-xs text-[var(--md-sys-color-on-surface-variant)]">{description}</span>
-                          </button>
-                        ))}
-                      </div>
-                      {submissionType === 'textarea' && <>
-                        <label htmlFor="review-animation" className="text-sm font-semibold">Review Reveal Style</label>
-                        <select id="review-animation" value={reviewAnimation} onChange={(event) => { setReviewAnimation(event.target.value as ReviewAnimation); setPreviewMode('wall'); }} className="rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3 py-2 text-sm">
-                          {REVIEW_ANIMATION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                        </select>
-                        <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{REVIEW_ANIMATION_OPTIONS.find(({ value }) => value === reviewAnimation)?.description} This choice is fixed after creation.</p>
-                      </>}
-                    </fieldset>
                     <div className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4">
                       <div>
                         <div className="text-sm font-semibold">What Guests Fill Out</div>

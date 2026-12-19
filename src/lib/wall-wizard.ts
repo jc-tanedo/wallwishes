@@ -21,7 +21,7 @@ import {
   type SubmissionType,
 } from './review';
 
-export const WALL_WIZARD_STEPS = ['basics', 'style', 'guests', 'review'] as const;
+export const WALL_WIZARD_STEPS = ['mode', 'basics', 'style', 'guests', 'review'] as const;
 export type WallWizardStepId = (typeof WALL_WIZARD_STEPS)[number];
 export type WizardPreviewMode = 'wall' | 'kiosk' | 'attract';
 
@@ -44,14 +44,22 @@ export interface WallWizardStepMeta {
 export const WALL_WIZARD_STEP_META: ReadonlyArray<WallWizardStepMeta> = [
   {
     index: 0,
-    id: 'basics',
-    shortLabel: 'Event',
-    title: 'Name & Welcome Prompt',
-    description: 'Pick a starting template and give your pledge wall an optional title, prompt, or logo.',
+    id: 'mode',
+    shortLabel: 'Mode',
+    title: 'Choose a Wall Mode',
+    description: 'Choose how guests contribute. The mode is fixed after launch.',
     defaultPreview: 'wall',
   },
   {
     index: 1,
+    id: 'basics',
+    shortLabel: 'Event',
+    title: 'Name & Welcome Prompt',
+    description: 'Pick a starting template and give your wall an optional title, prompt, or logo.',
+    defaultPreview: 'wall',
+  },
+  {
+    index: 2,
     id: 'style',
     shortLabel: 'Look & Style',
     title: 'Board Look & Colors',
@@ -59,7 +67,7 @@ export const WALL_WIZARD_STEP_META: ReadonlyArray<WallWizardStepMeta> = [
     defaultPreview: 'wall',
   },
   {
-    index: 2,
+    index: 3,
     id: 'guests',
     shortLabel: 'Guests & Safety',
     title: 'Guest Form & Event Safety',
@@ -67,7 +75,7 @@ export const WALL_WIZARD_STEP_META: ReadonlyArray<WallWizardStepMeta> = [
     defaultPreview: 'kiosk',
   },
   {
-    index: 3,
+    index: 4,
     id: 'review',
     shortLabel: 'Review',
     title: 'Review & Launch',
@@ -204,7 +212,7 @@ export function validateWizardStep(
   step: WallWizardStepId,
   draft: WallWizardDraft
 ): WizardValidationResult {
-  if (step === 'basics' || step === 'style') {
+  if (step === 'mode' || step === 'basics' || step === 'style') {
     return { ok: true };
   }
 
@@ -254,12 +262,14 @@ export function buildWizardReviewSummary(draft: WallWizardDraft): WizardReviewSe
   const animationLabel = REVIEW_ANIMATION_OPTIONS.find(
     ({ value }) => value === draft.review_animation
   )?.label ?? DEFAULT_REVIEW_ANIMATION;
-  const basicsItems = [
-    `Title: ${titleText}${draft.subtitle.trim() ? ` (${draft.subtitle.trim()})` : ''}`,
+  const modeItems = [
     `Submission: ${draft.submission_type === 'textarea' ? 'Written review' : 'Illustration'} · fixed after launch`,
     ...(draft.submission_type === 'textarea'
       ? [`Review reveal: ${animationLabel}`, 'Optional star rating']
       : []),
+  ];
+  const basicsItems = [
+    `Title: ${titleText}${draft.subtitle.trim() ? ` (${draft.subtitle.trim()})` : ''}`,
     `Logo: ${draft.logo_data_url ? 'Custom logo uploaded' : 'No custom logo'}`,
     `Prompt: "${promptText}"`,
   ];
@@ -303,6 +313,7 @@ export function buildWizardReviewSummary(draft: WallWizardDraft): WizardReviewSe
   ];
 
   return [
+    { step: 'mode', heading: 'Wall Mode', items: modeItems },
     { step: 'basics', heading: 'Event Basics', items: basicsItems },
     { step: 'style', heading: 'Look & Style', items: styleItems },
     { step: 'guests', heading: 'Guest Kiosk', items: kioskItems },

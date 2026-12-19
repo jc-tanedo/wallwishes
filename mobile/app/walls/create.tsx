@@ -90,8 +90,8 @@ export default function CreateWallScreen() {
   const { show } = useSnackbar();
   const { ready, activeServerUrl, bearerToken, getApiClient, rememberWall } = useAppState();
 
-  const [activeStep, setActiveStep] = useState<WallWizardStepId>('basics');
-  const [previewMode, setPreviewMode] = useState<WizardPreviewMode>('wall');
+  const [activeStep, setActiveStep] = useState<WallWizardStepId>(WALL_WIZARD_STEPS[0]);
+  const [previewMode, setPreviewMode] = useState<WizardPreviewMode>(WALL_WIZARD_STEP_META[0].defaultPreview);
   const [activePreset, setActivePreset] = useState<PresetKey>('standard');
   const [submissionType, setSubmissionType] = useState<SubmissionType>('illustration');
   const [reviewAnimation, setReviewAnimation] = useState<ReviewAnimation>(DEFAULT_REVIEW_ANIMATION);
@@ -458,6 +458,7 @@ export default function CreateWallScreen() {
                 <View style={styles.stepTopRow}>
                   <Text
                     style={[
+                      { flexShrink: 1 },
                       styles.sectionTitle,
                       { color: palette.onSurface, fontFamily: FONTS.brandBold },
                     ]}
@@ -561,6 +562,93 @@ export default function CreateWallScreen() {
                 </Text>
               </M3Card>
 
+              {activeStep === 'mode' && (
+                <M3Card style={styles.card}>
+                  <Text
+                    style={[
+                      styles.sectionTitle,
+                      { color: palette.onSurface, fontFamily: FONTS.brandBold },
+                    ]}
+                  >
+                    Submission Type
+                  </Text>
+                  <Text
+                    style={[
+                      styles.helperText,
+                      { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
+                    ]}
+                  >
+                    Draw a signature or write a review with an optional star rating.
+                  </Text>
+                  <View accessibilityRole="radiogroup" accessibilityLabel="Guest contribution type">
+                    <M3SegmentedButtons
+                      value={submissionType}
+                      onChange={changeSubmissionType}
+                      options={[
+                        { value: 'illustration', label: 'Illustration' },
+                        { value: 'textarea', label: 'Textarea' }
+                      ]}
+                    />
+                  </View>
+                  {submissionType === 'textarea' && <>
+                  <Text
+                    style={[
+                      styles.groupLabel,
+                      { color: palette.onSurface, fontFamily: FONTS.bodyBold },
+                    ]}
+                  >
+                    Review reveal style
+                  </Text>
+                  <View style={styles.revealOptions}>
+                    {REVIEW_ANIMATION_OPTIONS.map((option) => {
+                      const selected = reviewAnimation === option.value;
+                      return (
+                        <Pressable
+                          key={option.value}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: selected }}
+                          accessibilityLabel={`${option.label}. ${option.description}`}
+                          onPress={() => {
+                            setReviewAnimation(option.value);
+                            setPreviewMode('wall');
+                          }}
+                          style={[
+                            styles.revealOption,
+                            {
+                              borderColor: selected ? palette.primary : palette.outlineVariant,
+                              backgroundColor: selected
+                                ? palette.secondaryContainer
+                                : palette.surfaceContainerLowest,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.revealTitle,
+                              {
+                                color: selected ? palette.onSecondaryContainer : palette.onSurface,
+                                fontFamily: FONTS.bodyBold,
+                              },
+                            ]}
+                          >
+                            {option.label}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.revealDescription,
+                              { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
+                            ]}
+                          >
+                            {option.description}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  </>}
+                </M3Card>
+              )}
+
               {/* Persistent Live Preview */}
               <WallWizardPreview
                 draft={draft}
@@ -568,7 +656,7 @@ export default function CreateWallScreen() {
                 onPreviewModeChange={setPreviewMode}
               />
 
-              {/* Step 1: Event Basics */}
+              {/* Step 2: Event Basics */}
               {activeStep === 'basics' && (
                 <>
                   <M3Card style={styles.card}>
@@ -578,7 +666,7 @@ export default function CreateWallScreen() {
                         { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyBold },
                       ]}
                     >
-                      1. CHOOSE A STARTING POINT
+                      CHOOSE A STARTING POINT
                     </Text>
                     <View style={styles.presetGrid}>
                       {WALL_WIZARD_PRESET_CARDS.map((card) => {
@@ -673,7 +761,7 @@ export default function CreateWallScreen() {
                 </>
               )}
 
-              {/* Step 2: Look & Style */}
+              {/* Step 3: Look & Style */}
               {activeStep === 'style' && (
                 <M3Card variant="elevated" style={styles.card}>
                   <WallStyleSelector
@@ -751,94 +839,9 @@ export default function CreateWallScreen() {
                 </M3Card>
               )}
 
-              {/* Step 3: Guests & Safety */}
+              {/* Step 4: Guests & Safety */}
               {activeStep === 'guests' && (
                 <>
-                  <M3Card style={styles.card}>
-                    <Text
-                      style={[
-                        styles.sectionTitle,
-                        { color: palette.onSurface, fontFamily: FONTS.brandBold },
-                      ]}
-                    >
-                      Submission Type
-                    </Text>
-                    <Text
-                      style={[
-                        styles.helperText,
-                        { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
-                      ]}
-                    >
-                      Choose how guests contribute. This choice is permanent after the wall launches.
-                    </Text>
-                    <View accessibilityRole="radiogroup" accessibilityLabel="Guest contribution type">
-                      <M3SegmentedButtons
-                        value={submissionType}
-                        onChange={changeSubmissionType}
-                        options={[
-                          { value: 'illustration', label: 'Illustration' },
-                          { value: 'textarea', label: 'Textarea' }
-                        ]}
-                      />
-                    </View>
-                    {submissionType === 'textarea' && <>
-                    <Text
-                      style={[
-                        styles.groupLabel,
-                        { color: palette.onSurface, fontFamily: FONTS.bodyBold },
-                      ]}
-                    >
-                      Review reveal style
-                    </Text>
-                    <View style={styles.revealOptions}>
-                      {REVIEW_ANIMATION_OPTIONS.map((option) => {
-                        const selected = reviewAnimation === option.value;
-                        return (
-                          <Pressable
-                            key={option.value}
-                            accessibilityRole="radio"
-                            accessibilityState={{ checked: selected }}
-                            accessibilityLabel={`${option.label}. ${option.description}`}
-                            onPress={() => {
-                              setReviewAnimation(option.value);
-                              setPreviewMode('wall');
-                            }}
-                            style={[
-                              styles.revealOption,
-                              {
-                                borderColor: selected ? palette.primary : palette.outlineVariant,
-                                backgroundColor: selected
-                                  ? palette.secondaryContainer
-                                  : palette.surfaceContainerLowest,
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.revealTitle,
-                                {
-                                  color: selected ? palette.onSecondaryContainer : palette.onSurface,
-                                  fontFamily: FONTS.bodyBold,
-                                },
-                              ]}
-                            >
-                              {option.label}
-                            </Text>
-                            <Text
-                              style={[
-                                styles.revealDescription,
-                                { color: palette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
-                              ]}
-                            >
-                              {option.description}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                    </>}
-                  </M3Card>
-
                   <M3Card style={styles.card}>
                     <Text
                       style={[
@@ -914,7 +917,7 @@ export default function CreateWallScreen() {
                 </>
               )}
 
-              {/* Step 4: Review & Launch */}
+              {/* Step 5: Review & Launch */}
               {activeStep === 'review' && (
                 <M3Card style={styles.card}>
                   {buildWizardReviewSummary(draft).map((section) => (

@@ -135,14 +135,14 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
     assert.deepEqual(custom.fields_config, fields);
   });
   it('defines ordered wizard steps, preview defaults, and preset cards', () => {
-    assert.deepEqual(WALL_WIZARD_STEPS, ['basics', 'style', 'guests', 'review']);
+    assert.deepEqual(WALL_WIZARD_STEPS, ['mode', 'basics', 'style', 'guests', 'review']);
     assert.deepEqual(
       WALL_WIZARD_STEP_META.map((s) => s.id),
       [...WALL_WIZARD_STEPS]
     );
     assert.deepEqual(
       WALL_WIZARD_STEP_META.map((s) => s.defaultPreview),
-      ['wall', 'wall', 'kiosk', 'wall']
+      ['wall', 'wall', 'wall', 'kiosk', 'wall']
     );
     for (const meta of WALL_WIZARD_STEP_META) {
       assert.ok(meta.shortLabel.trim().length > 0);
@@ -150,9 +150,13 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
       assert.ok(meta.description.trim().length > 0);
     }
 
-    assert.equal(getWizardStepIndex('basics'), 0);
-    assert.equal(getWizardStepIndex('review'), 3);
-    assert.equal(getPreviousWizardStep('basics'), null);
+    assert.equal(WALL_WIZARD_STEP_META[0].shortLabel, 'Mode');
+    assert.deepEqual(WALL_WIZARD_STEP_META.map(step => step.index), [0, 1, 2, 3, 4]);
+    assert.equal(getWizardStepIndex('basics'), 1);
+    assert.equal(getWizardStepIndex('review'), 4);
+    assert.equal(getPreviousWizardStep('mode'), null);
+    assert.equal(getNextWizardStep('mode'), 'basics');
+    assert.equal(getPreviousWizardStep('basics'), 'mode');
     assert.equal(getPreviousWizardStep('style'), 'basics');
     assert.equal(getNextWizardStep('basics'), 'style');
     assert.equal(getNextWizardStep('guests'), 'review');
@@ -190,6 +194,8 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
         message: { enabled: true, required: false, label: 'Extra note' },
       },
     });
+    const mode = buildWizardReviewSummary(draft).find(section => section.step === 'mode');
+    assert.match(mode!.items.join(' '), /Written review.*Living Typography/);
     const basics = buildWizardReviewSummary(draft).find(({ heading }) => heading === 'Event Basics');
     const kiosk = buildWizardReviewSummary(draft).find(({ heading }) => heading === 'Guest Kiosk');
     assert.ok(basics?.items.some((item) => item.includes(DEFAULT_REVIEW_TITLE)));
@@ -209,6 +215,7 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
     const badPin = makeDraft({
       kiosk_config: { ...DEFAULT_KIOSK_CONFIG, lock_enabled: true, unlock_pin: '12' },
     });
+    assert.equal(validateWizardStep('mode', badPin).ok, true);
     assert.equal(validateWizardStep('basics', badPin).ok, true);
     assert.equal(validateWizardStep('style', badPin).ok, true);
     const pinGuests = validateWizardStep('guests', badPin);
@@ -261,14 +268,14 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
         title: '',
       })
     );
-    assert.equal(classicSummary.length, 4);
+    assert.equal(classicSummary.length, 5);
     assert.deepEqual(
       classicSummary.map((c) => c.step),
-      ['basics', 'style', 'guests', 'guests']
+      ['mode', 'basics', 'style', 'guests', 'guests']
     );
-    assert.match(classicSummary[0].items.join(' '), /Community Pledge Wall/);
-    assert.match(classicSummary[1].items.join(' '), /Classic/);
-    assert.match(classicSummary[1].items.join(' '), /Paper cards/);
+    assert.match(classicSummary[1].items.join(' '), /Community Pledge Wall/);
+    assert.match(classicSummary[2].items.join(' '), /Classic/);
+    assert.match(classicSummary[2].items.join(' '), /Paper cards/);
 
     const galaSummary = buildWizardReviewSummary(
       makeDraft({
@@ -293,10 +300,10 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
       })
     );
 
-    const basicsText = galaSummary[0].items.join(' ');
-    const styleText = galaSummary[1].items.join(' ');
-    const kioskText = galaSummary[2].items.join(' ');
-    const safetyText = galaSummary[3].items.join(' ');
+    const basicsText = galaSummary[1].items.join(' ');
+    const styleText = galaSummary[2].items.join(' ');
+    const kioskText = galaSummary[3].items.join(' ');
+    const safetyText = galaSummary[4].items.join(' ');
 
     assert.match(basicsText, /Annual Founders Gala/);
     assert.match(basicsText, /Custom logo uploaded/);
@@ -323,8 +330,8 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
         },
       })
     );
-    assert.doesNotMatch(noNameSummary[2].items[0], /Full Name/);
-    assert.match(noNameSummary[2].items[0], /Guest Form: Signature, Organization \/ Role/);
+    assert.doesNotMatch(noNameSummary[3].items[0], /Full Name/);
+    assert.match(noNameSummary[3].items[0], /Guest Form: Signature, Organization \/ Role/);
 
     const signatureOnlySummary = buildWizardReviewSummary(
       makeDraft({
@@ -337,7 +344,7 @@ describe('Wall creation wizard steps, validation, and review summary', () => {
         },
       })
     );
-    assert.equal(signatureOnlySummary[2].items[0], 'Guest Form: Signature only');
+    assert.equal(signatureOnlySummary[3].items[0], 'Guest Form: Signature only');
   });
 });
 

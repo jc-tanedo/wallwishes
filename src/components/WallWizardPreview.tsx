@@ -78,6 +78,8 @@ export function WallWizardPreview({
   const styleSpec = getWallStyle(wallStyle);
   const styleAnim = getWallStyleAnimation(wallStyle, Boolean(reduceMotion));
   const isThemed = Boolean(styleSpec);
+  const isReview = draft.submission_type === 'textarea';
+  const hangingTag = wallStyle === 'pegboard' || wallStyle === 'plaques';
   const isCollage = draft.engagement_config.wall_layout === 'collage';
   const spotlightPresentation = styleSpec
     ? getWallStyleCardPresentation(styleSpec, 'preview-spotlight', true)
@@ -182,7 +184,7 @@ export function WallWizardPreview({
             color: styleSpec ? styleSpec.boardTextColor : scheme['on-surface'],
             borderColor: scheme['outline-variant'],
           }}
-          className="relative flex aspect-[16/11] w-full flex-col overflow-hidden rounded-2xl border shadow-sm"
+          className={`relative flex w-full flex-col overflow-hidden rounded-2xl border shadow-sm ${isReview ? 'wizard-review-board' : 'aspect-[16/11]'}`}
         >
           {draft.show_showcase_header && (
             <div
@@ -254,7 +256,7 @@ export function WallWizardPreview({
               </div>
             )}
 
-            <div className="grid min-h-0 flex-1 grid-cols-2 gap-2">
+            <div className="grid min-h-0 flex-1 grid-cols-2 gap-2" data-review-grid={isReview || undefined}>
               {SAMPLE_PLEDGES.map((sample) => {
                 const cardStyle = styleSpec
                   ? getWallStyleCardPresentation(styleSpec, sample.id, Boolean(sample.isNewest))
@@ -263,10 +265,7 @@ export function WallWizardPreview({
                 const { transition: highlightTransition, ...highlightTarget } =
                   styleAnim.cardHighlight(baseTilt);
                 const animateNewest = Boolean(sample.isNewest && !reduceMotion);
-                const needsTopInset =
-                  wallStyle === 'pegboard' ||
-                  wallStyle === 'plaques' ||
-                  wallStyle === 'corkboard';
+                const needsTopInset = hangingTag || wallStyle === 'corkboard';
 
                 return (
                   <motion.div
@@ -328,9 +327,24 @@ export function WallWizardPreview({
                       </div>
                     )}
 
-                    <div className={['flex min-h-0 flex-1 items-center justify-center overflow-hidden', !isThemed && !draft.floating_signatures && 'rounded-lg bg-white p-1'].filter(Boolean).join(' ')}>
-                      {draft.submission_type === 'textarea'
-                        ? <ReviewCard text={sample.review} rating={4} name={showNameOnWall ? sample.name : null} organization={draft.fields_config.organization.enabled ? sample.org : null} compact className="h-full w-full border-0 bg-transparent p-2 text-[9px] shadow-none" />
+                    <div className={[
+                      'min-h-0 flex-1 overflow-hidden',
+                      isReview && hangingTag ? 'grid grid-rows-[0.35fr_1fr]' : 'flex items-center justify-center',
+                      !isThemed && !draft.floating_signatures && 'rounded-lg bg-white p-1',
+                    ].filter(Boolean).join(' ')}>
+                      {isReview
+                        ? <ReviewCard
+                            text={sample.review}
+                            rating={4}
+                            name={showNameOnWall ? sample.name : null}
+                            organization={draft.fields_config.organization.enabled ? sample.org : null}
+                            compact
+                            cardStyle={{
+                              background: 'transparent',
+                              color: cardStyle?.nameColor ?? (draft.floating_signatures ? scheme['on-surface'] : '#111827'),
+                            }}
+                            className={`h-full border-0 shadow-none ${hangingTag ? 'row-start-2' : ''} ${wallStyle === 'guestbook' ? '[&_footer]:pr-[12%]' : ''}`}
+                          />
                         : <svg viewBox="0 0 60 24" className="h-5 w-full" fill="none" aria-hidden="true"><path d={sample.path} stroke={cardStyle ? cardStyle.inkColor : draft.floating_signatures ? scheme['on-surface'] : '#111827'} strokeWidth="2.3" strokeLinecap="round" /></svg>}
                     </div>
 
@@ -397,8 +411,12 @@ export function WallWizardPreview({
               name={showNameOnWall ? SAMPLE_PLEDGES[3].name : null}
               organization={draft.fields_config.organization.enabled ? SAMPLE_PLEDGES[3].org : null}
               replayKey={replayKey}
-              cardStyle={spotlightPresentation ? { background: spotlightPresentation.background, color: spotlightPresentation.nameColor } : undefined}
-              className="max-h-none overflow-visible"
+              cardStyle={spotlightPresentation ? {
+                background: spotlightPresentation.background,
+                color: spotlightPresentation.nameColor,
+                padding: hangingTag ? '5rem 11% 2rem' : 'max(2rem, 8cqi) 11%',
+              } : undefined}
+              className={`max-h-none overflow-visible ${wallStyle === 'guestbook' ? '[&_footer]:pr-[12%]' : ''}`}
             />
           </section>
         )}
