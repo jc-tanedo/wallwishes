@@ -220,6 +220,61 @@ h4,
   margin-top: 0.4rem;
 }
 
+.review-reveal-card--fit,
+.showcase-review-spotlight .review-reveal__card {
+  padding: 0;
+  border-radius: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.review-reveal-card--fit {
+  line-height: 1.2;
+  justify-content: center;
+}
+
+.review-reveal-card--fit > * {
+  flex-shrink: 0;
+}
+
+@container (width < 70px) {
+  .review-reveal-card--fit > div:first-child:has([role="img"]) > span:first-child {
+    display: none;
+  }
+}
+
+.review-reveal-card--fit > div:first-child {
+  gap: 0.3em;
+  margin-bottom: 0.35em;
+}
+
+.review-reveal-card--fit > div:first-child > span:first-child {
+  font-size: 1.4em;
+}
+
+.review-reveal-card--fit p,
+.review-reveal-card--fit footer span {
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.review-reveal-card--fit p {
+  line-height: 1.28;
+  overflow: visible;
+}
+
+.review-reveal-card--fit > div:nth-last-child(2),
+.review-reveal-card--fit footer {
+  margin-top: 0.4em;
+  gap: 0.2em 0.5em;
+  max-width: 100%;
+}
+
+.showcase-review-spotlight footer span {
+  overflow-wrap: anywhere;
+}
+
 /* Let the sample reviews determine the board height, including the attribution. */
 .wizard-review-board {
   container-type: inline-size;

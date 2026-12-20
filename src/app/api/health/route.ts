@@ -14,6 +14,7 @@ const HEALTH_META = {
     headerAdminSse: true,
     accessCardExport: true,
     reviewWalls: true,
+    branding: true,
   },
 } as const;
 

@@ -3,9 +3,11 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { Save } from 'lucide-react-native';
 import {
   DEFAULT_SHOWCASE_BACKGROUND,
+  getWallStyleOption,
   isVisiblePledge,
   type ShowcaseBackground,
 } from '@wallwishes/types';
+import { canFloat, classicSurface, wallInk } from '@wallwishes/branding';
 import { ImageUploadCard } from '@/components/ui/ImageUploadCard';
 import { M3Button } from '@/components/ui/M3Button';
 import { M3Card } from '@/components/ui/M3Card';
@@ -46,6 +48,11 @@ export function BackgroundTab() {
 
   if (!session) return null;
 
+  const colors = session.engagement_config;
+  const themed = colors.wall_style && colors.wall_style !== 'classic' ? getWallStyleOption(colors.wall_style).preview : undefined;
+  const floating = session.floating_signatures && canFloat(colors);
+  const surface = themed ? colors.card_color ?? themed.card : classicSurface(colors, floating);
+  const ink = wallInk(colors, floating) ?? themed?.ink;
   const previewPledges = pledges.filter(isVisiblePledge).slice(0, 6);
   const translateX = draftBackground ? (draftBackground.x / 100) * previewSize.width : 0;
   const translateY = draftBackground ? (draftBackground.y / 100) * previewSize.height : 0;
@@ -94,7 +101,7 @@ export function BackgroundTab() {
           style={[
             styles.previewStage,
             {
-              backgroundColor: palette.surface,
+              backgroundColor: colors.board_color ?? themed?.board ?? palette.surface,
               borderColor: palette.outlineVariant,
             },
           ]}
@@ -159,11 +166,11 @@ export function BackgroundTab() {
                   key={pledge.id}
                   style={[
                     styles.previewCell,
-                    !session.floating_signatures && {
+                    !floating && {
                       borderRadius: 10,
                       borderWidth: 1,
-                      borderColor: palette.outlineVariant,
-                      backgroundColor: palette.surfaceContainerLowest,
+                      borderColor: colors.accent_color ?? themed?.cardBorder ?? palette.outlineVariant,
+                      backgroundColor: surface ?? palette.surfaceContainerLowest,
                       padding: 4,
                     },
                   ]}
@@ -175,11 +182,11 @@ export function BackgroundTab() {
                       style={styles.previewReview}
                     >
                       {pledge.rating != null ? (
-                        <Text style={[styles.previewRating, { color: palette.primary }]}>
+                        <Text style={[styles.previewRating, { color: colors.accent_color ?? themed?.accent ?? palette.primary }]}>
                           {'★'.repeat(Math.max(0, Math.min(5, Math.round(pledge.rating))))} {pledge.rating}/5
                         </Text>
                       ) : null}
-                      <Text numberOfLines={3} style={[styles.previewReviewText, { color: palette.onSurface }]}>
+                      <Text numberOfLines={3} style={[styles.previewReviewText, { color: ink ?? palette.onSurface }]}>
                         {pledge.review_text || 'No written review'}
                       </Text>
                     </View>
@@ -187,16 +194,16 @@ export function BackgroundTab() {
                     <View
                       style={[
                         styles.previewSigWrap,
-                        !session.floating_signatures && {
+                        !floating && {
                           borderRadius: 6,
-                          backgroundColor: '#FFFFFF',
+                          backgroundColor: surface ?? '#FFFFFF',
                           paddingHorizontal: 4,
                         },
                       ]}
                     >
                       <SignatureSvg
                         strokeData={pledge.signature_strokes}
-                        inkColor={session.floating_signatures ? palette.onSurface : '#111827'}
+                        inkColor={ink ?? (floating ? palette.onSurface : '#111827')}
                       />
                     </View>
                   )}
@@ -205,7 +212,7 @@ export function BackgroundTab() {
                       numberOfLines={1}
                       style={[
                         styles.previewName,
-                        { color: palette.onSurface, fontFamily: FONTS.bodyMedium },
+                        { color: ink ?? palette.onSurface, fontFamily: FONTS.bodyMedium },
                       ]}
                     >
                       {pledge.name}

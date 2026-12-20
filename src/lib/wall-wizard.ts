@@ -1,3 +1,4 @@
+import { canFloat, kioskBrandingSchema, wallColorsSchema } from './branding';
 import {
   engagementConfigSchema,
   getWallStyleOption,
@@ -154,8 +155,8 @@ export function applyWizardPreset(draft: WallWizardDraft, name: keyof typeof SES
   const { goal_label, keepsake_headline } = draft.engagement_config;
   return {
     ...preset,
-    kiosk_config: { ...preset.kiosk_config, attract_headline, attract_subtext },
-    engagement_config: { ...preset.engagement_config, goal_label, keepsake_headline },
+    kiosk_config: { ...preset.kiosk_config, ...kioskBrandingSchema.parse(draft.kiosk_config), attract_headline, attract_subtext },
+    engagement_config: { ...preset.engagement_config, ...wallColorsSchema.parse(draft.engagement_config), goal_label, keepsake_headline },
   };
 }
 
@@ -285,7 +286,7 @@ export function buildWizardReviewSummary(draft: WallWizardDraft): WizardReviewSe
     `Style: ${styleOption.label} (${styleOption.animationLabel})`,
     `Layout & Mode: ${draft.engagement_config.wall_layout === 'collage' ? 'Organic Collage' : 'Dynamic Grid'} · ${draft.default_theme === 'dark' ? 'Dark' : 'Light'} mode`,
     isClassic
-      ? `Cards: ${draft.floating_signatures ? floating : 'Paper cards on wall'}`
+      ? `Cards: ${draft.floating_signatures && canFloat(draft.engagement_config) ? floating : 'Paper cards on wall'}`
       : `Cards: ${styleOption.label} themed frames`,
     `Display: ${draft.show_showcase_header ? 'Header banner on' : 'Full-bleed wall (no header)'} · ${names}`,
   ];

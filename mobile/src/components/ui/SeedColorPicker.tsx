@@ -10,7 +10,9 @@ const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 export function SeedColorPicker({
   value,
   onChange,
+  label,
 }: {
+  label?: string;
   value: string;
   onChange: (hex: string) => void;
 }) {
@@ -35,7 +37,7 @@ export function SeedColorPicker({
       <View style={styles.headingRow}>
         <Palette size={16} color={palette.primary} />
         <Text style={[styles.heading, { color: palette.onSurface, fontFamily: FONTS.bodyBold }]}>
-          Material 3 Expressive Seed Color
+          {label ?? 'Material 3 Expressive Seed Color'}
         </Text>
       </View>
 
@@ -76,7 +78,7 @@ export function SeedColorPicker({
       </View>
 
       <M3TextField
-        label="Custom hex seed"
+        label={label ? 'Custom hex color' : 'Custom hex seed'}
         value={customInput}
         onChangeText={handleCustomChange}
         placeholder="#4A3B8C"

@@ -8,10 +8,12 @@ import { compressImageToDataUrl } from '@/lib/image-compress';
 import { M3Button } from './M3Button';
 
 export function ImageUploadCard({
+  kiosk,
   kind = 'logo',
   value,
   onChange,
 }: {
+  kiosk?: boolean;
   kind?: 'logo' | 'background';
   value: string | null;
   onChange: (dataUrl: string | null) => void;
@@ -87,7 +89,7 @@ export function ImageUploadCard({
 
         <View style={styles.textWrap}>
           <Text style={[styles.title, { color: palette.onSurface, fontFamily: FONTS.bodyBold }]}>
-            {isLogo ? 'Event Logo (Optional)' : 'Background image'}
+            {kiosk ? `Kiosk ${label}` : isLogo ? 'Event Logo (Optional)' : 'Background image'}
           </Text>
           <Text
             style={[
@@ -96,7 +98,7 @@ export function ImageUploadCard({
             ]}
           >
             {statusNote ??
-              `Large photos auto-compress under 1.8 MB${isLogo ? ' — shown on Kiosk, Big Screen & posters' : ''}`}
+              `Large photos auto-compress under 1.8 MB${!kiosk && isLogo ? ' — shown on Kiosk, Big Screen & posters' : ''}`}
           </Text>
         </View>
       </View>

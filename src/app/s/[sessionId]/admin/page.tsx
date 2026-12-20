@@ -373,7 +373,7 @@ function AdminDashboardInner() {
         }
         title={
           <span className="flex items-center gap-2 font-brand font-bold">
-            <span>{session.title}</span>
+            <span className="truncate">{session.title}</span>
             <span className="rounded-full bg-[var(--md-sys-color-primary-container)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--md-sys-color-on-primary-container)]">
               {session.id}
             </span>
@@ -389,16 +389,18 @@ function AdminDashboardInner() {
               : 'Organizer Admin Console'
         }
         actions={
-          <div className="flex items-center gap-2 pr-2">
+          <div className="flex items-center gap-1 sm:gap-2 sm:pr-2">
             <Link href={`/s/${session.id}/pledge`} target="_blank">
-              <Button type="button" variant="tonal" size="xs" startIcon={<PenTool className="h-3.5 w-3.5" />}>
-                Kiosk
-              </Button>
+              <span className="sm:hidden"><IconButton variant="standard" aria-label="Kiosk" icon={<PenTool className="h-5 w-5" />} /></span>
+              <span className="hidden sm:inline-flex">
+                <Button type="button" variant="tonal" size="xs" startIcon={<PenTool className="h-3.5 w-3.5" />}>Kiosk</Button>
+              </span>
             </Link>
             <Link href={`/s/${session.id}/showcase`} target="_blank">
-              <Button type="button" variant="outlined" size="xs" startIcon={<Monitor className="h-3.5 w-3.5" />}>
-                Big Screen
-              </Button>
+              <span className="sm:hidden"><IconButton variant="standard" aria-label="Big Screen" icon={<Monitor className="h-5 w-5" />} /></span>
+              <span className="hidden sm:inline-flex">
+                <Button type="button" variant="outlined" size="xs" startIcon={<Monitor className="h-3.5 w-3.5" />}>Big Screen</Button>
+              </span>
             </Link>
             <HelpWikiButton defaultArticleId="moderation" />
             <ThemeToggle variant="standard" size="sm" />

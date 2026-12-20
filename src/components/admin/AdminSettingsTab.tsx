@@ -1,9 +1,11 @@
 'use client';
 
+import { canFloat } from '@/lib/branding';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, ButtonGroup, Card, LoadingIndicator, Slider, Switch, TabPanel, useSnackbar } from 'm3-expressive-react';
 import { Archive, ArchiveRestore, Save, Shield, Sparkles, Trash2 } from 'lucide-react';
 import { useAppTheme } from '@/components/AppThemeProvider';
+import { KioskBrandingFields } from '@/components/BrandingFields';
 import { LogoUploader } from '@/components/LogoUploader';
 import { SeedColorPicker } from '@/components/SeedColorPicker';
 import {
@@ -129,7 +131,8 @@ export function AdminSettingsTab({ session, savingSettings, saveSessionSettings,
             <label className="flex items-center justify-between gap-4 text-sm font-semibold">
               Floating signatures
               <Switch
-                selected={draft.floating_signatures}
+                disabled={!canFloat(draft.engagement_config)}
+                selected={canFloat(draft.engagement_config) && draft.floating_signatures}
                 onChange={(_ev, value) => setField('floating_signatures', value)}
               />
             </label>
@@ -237,6 +240,7 @@ export function AdminSettingsTab({ session, savingSettings, saveSessionSettings,
               Live Event Safety &amp; Kiosk Lock
             </h2>
           </div>
+          <KioskBrandingFields config={draft.kiosk_config} setConfig={bindField('kiosk_config')} />
           <SessionSafetyFields kioskConfig={draft.kiosk_config} setKioskConfig={bindField('kiosk_config')}
             requireModeration={draft.require_moderation} setRequireModeration={bindField('require_moderation')} customAttractText />
         </Card>

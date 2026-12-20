@@ -10,6 +10,7 @@ import { M3SegmentedButtons } from './M3SegmentedButtons';
 import { M3SliderRow } from './M3SliderRow';
 import { M3SwitchRow } from './M3SwitchRow';
 import { M3TextField } from './M3TextField';
+import { WallColorFields } from './BrandingFields';
 import { SeedColorPicker } from './SeedColorPicker';
 import { WallStyleGalleryModal, WallStylePreviewSwatch } from './WallStyleGalleryModal';
 
@@ -90,6 +91,7 @@ export function SessionBrandingSection({
 
 export function SessionLayoutTimingSection({
   floatingSignatures,
+  floatingDisabled,
   showShowcaseHeader,
   showPledgeNames,
   gridColumns,
@@ -107,6 +109,7 @@ export function SessionLayoutTimingSection({
   setKioskResetSeconds,
 }: {
   floatingSignatures: boolean;
+  floatingDisabled: boolean;
   showShowcaseHeader: boolean;
   showPledgeNames: boolean;
   gridColumns: number;
@@ -128,7 +131,8 @@ export function SessionLayoutTimingSection({
       <M3SwitchRow
         title="Floating signatures"
         description="In Classic, show signatures without paper cards. Themed styles use their own board and card frames."
-        value={floatingSignatures}
+        disabled={floatingDisabled}
+        value={!floatingDisabled && floatingSignatures}
         onValueChange={setFloatingSignatures}
       />
       <M3SwitchRow
@@ -351,6 +355,7 @@ export function WallStyleSelector({ engagementConfig, setEngagementConfig }: {
         </View>
       </Pressable>
 
+      <WallColorFields config={engagementConfig} setConfig={setEngagementConfig} />
       <WallStyleGalleryModal
         open={open}
         value={current}

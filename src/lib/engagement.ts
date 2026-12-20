@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { wallColorsSchema, type WallColors } from './branding';
 
 export type WallLayoutMode = 'grid' | 'collage';
 
@@ -140,7 +141,7 @@ export function isWallStyle(value: unknown): value is WallStyle {
   return typeof value === 'string' && (WALL_STYLES as readonly string[]).includes(value);
 }
 
-export interface EngagementConfig {
+export interface EngagementConfig extends WallColors {
   keepsake_enabled: boolean;
   keepsake_headline: string;
   keepsake_hashtag: string;
@@ -166,7 +167,7 @@ export const DEFAULT_ENGAGEMENT_CONFIG: EngagementConfig = {
   show_message_ticker: false,
 };
 
-export const engagementConfigSchema = z.object({
+export const engagementConfigSchema = wallColorsSchema.extend({
   keepsake_enabled: z.boolean().default(DEFAULT_ENGAGEMENT_CONFIG.keepsake_enabled),
   keepsake_headline: z
     .string()
@@ -227,6 +228,7 @@ export function normalizeEngagementConfig(
     : DEFAULT_ENGAGEMENT_CONFIG.goal_label;
 
   return {
+    ...wallColorsSchema.safeParse(raw).data,
     keepsake_enabled:
       raw.keepsake_enabled === undefined
         ? DEFAULT_ENGAGEMENT_CONFIG.keepsake_enabled
@@ -344,15 +346,24 @@ export function hashUnit(seedStr: string, salt: number): number {
   return ((hash >>> 0) % 10_000) / 10_000;
 }
 
+export const COLLAGE_HIGHLIGHT_SCALE = 1.04;
+
 export function computeCollagePlacements(
   pledgeIds: string[],
   cols: number,
-  rows: number
+  rows: number,
+  boardAspect = 16 / 9
 ): CollagePlacement[] {
   const safeCols = Math.max(2, cols);
   const safeRows = Math.max(1, rows);
-  const cellW = 86 / safeCols;
-  const cellH = 82 / safeRows;
+  const cellW = 94 / safeCols;
+  const cellH = 92 / safeRows;
+  const widthPercent = cellW * 0.85;
+  const heightPercent = Math.min(46, cellH * 0.84);
+  // A wide, shallow card needs less tilt than a square one to clear the next row.
+  const aspect = boardAspect > 0 && Number.isFinite(boardAspect) ? boardAspect : 16 / 9;
+  const ratio = aspect * cellW / cellH;
+  const tilt = Math.min(1, ratio, 1 / ratio) * 5;
 
   return pledgeIds.map((pledgeId, idx) => {
     const col = idx % safeCols;
@@ -362,19 +373,22 @@ export function computeCollagePlacements(
     const rr = hashUnit(`${pledgeId}:r`, idx);
     const rs = hashUnit(`${pledgeId}:s`, idx);
 
-    const baseLeft = 7 + col * cellW + cellW * 0.5;
-    const baseTop = 9 + row * cellH + cellH * 0.5;
-    const jitterX = (rx - 0.5) * cellW * 0.42;
-    const jitterY = (ry - 0.5) * cellH * 0.38;
-
+    const rotationDeg = (rr * 2 - 1) * tilt;
+    const radians = Math.abs(rotationDeg) * Math.PI / 180;
+    const scale = 0.94 + rs * 0.07;
+    // Reserve the entire rotated bounding box, even at peak highlight size.
+    // Jitter only within the remaining space so reordering never hides a neighbor.
+    const peak = scale * COLLAGE_HIGHLIGHT_SCALE;
+    const w = peak * (widthPercent * Math.cos(radians) + heightPercent * Math.sin(radians) / aspect);
+    const h = peak * (heightPercent * Math.cos(radians) + widthPercent * Math.sin(radians) * aspect);
     return {
       pledgeId,
-      leftPercent: Number(Math.max(8, Math.min(92, baseLeft + jitterX)).toFixed(2)),
-      topPercent: Number(Math.max(10, Math.min(90, baseTop + jitterY)).toFixed(2)),
-      widthPercent: Number(Math.min(44, cellW * 0.92).toFixed(2)),
-      heightPercent: Number(Math.min(46, cellH * 0.88).toFixed(2)),
-      rotationDeg: Number(((rr - 0.5) * 12).toFixed(2)),
-      scale: Number((0.94 + rs * 0.14).toFixed(3)),
+      leftPercent: 3 + (col + 0.5) * cellW + (rx - 0.5) * Math.max(0, cellW * 0.96 - w),
+      topPercent: 4 + (row + 0.5) * cellH + (ry - 0.5) * Math.max(0, cellH * 0.96 - h),
+      widthPercent,
+      heightPercent,
+      rotationDeg,
+      scale,
       zIndex: 1 + (idx % 5),
     };
   });

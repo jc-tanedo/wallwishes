@@ -36,6 +36,21 @@ describe('Wall style registry, SVG safety, and animations', () => {
     }
   });
 
+  it('keeps the review area inside the artwork for each themed wall', () => {
+    for (const style of themedStyles) {
+      const { left, top, right, bottom } = getWallStyle(style)!.reviewFrame;
+      assert.ok(left >= 0 && right <= 300 && right - left >= 190, style);
+      assert.ok(top >= 0 && bottom <= 250 && bottom - top >= 135, style);
+      if (style === 'gala') {
+        // The gold corner ornaments reach x=32/268 and y=32/218 in the SVG.
+        assert.ok(left > 32 && right < 268 && top > 32 && bottom < 218);
+      }
+      if (style === 'plaques') assert.ok(top > 74);
+      if (style === 'pegboard') assert.ok(top > 64);
+      if (style === 'guestbook') assert.ok(right < 239);
+    }
+  });
+
   it('composes shared card presentation while preserving style-specific values', () => {
     const corkboard = getWallStyle('corkboard')!;
     assert.deepEqual(getWallStyleCardPresentation(corkboard, 'pledge-1', false), {

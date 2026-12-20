@@ -276,6 +276,6 @@ export function createWallController(id: string, ports: ScreenPorts) {
   };
 }
 
-export function wallCollagePage(pledges: PledgePublic[], grid: { cols: number; rows: number }) {
-  return computeCollagePlacements(pledges.map((p) => p.id), grid.cols, grid.rows);
+export function wallCollagePage(pledges: PledgePublic[], grid: { cols: number; rows: number }, aspect: number) {
+  return computeCollagePlacements(pledges.map((p) => p.id), grid.cols, grid.rows, aspect);
 }

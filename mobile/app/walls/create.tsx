@@ -1,3 +1,4 @@
+import { canFloat } from '@wallwishes/branding';
 import React, { useState, type Dispatch, type SetStateAction } from 'react';
 import {
   KeyboardAvoidingView,
@@ -65,6 +66,7 @@ import { useSnackbar } from '@/context/SnackbarContext';
 import { FONTS, useAppTheme } from '@/context/ThemeContext';
 import { ImageUploadCard } from '@/components/ui/ImageUploadCard';
 import { M3Button } from '@/components/ui/M3Button';
+import { KioskBrandingFields } from '@/components/ui/BrandingFields';
 import { M3Card } from '@/components/ui/M3Card';
 import { M3IconButton } from '@/components/ui/M3IconButton';
 import { M3SegmentedButtons } from '@/components/ui/M3SegmentedButtons';
@@ -829,11 +831,12 @@ export default function CreateWallScreen() {
                     description={
                       isThemedStyle
                         ? `This setting is only available in Classic. ${wallStyleLabel} uses its own themed card frame.`
+                        : engagementConfig.card_color ? 'Reset the card color to enable floating entries.'
                         : submissionType === 'textarea' ? 'Show reviews directly on the wall without paper cards.'
                         : 'Render signatures directly onto the wall canvas without white paper cards.'
                     }
-                    disabled={isThemedStyle}
-                    value={!isThemedStyle && floatingSignatures}
+                    disabled={!canFloat(engagementConfig)}
+                    value={canFloat(engagementConfig) && floatingSignatures}
                     onValueChange={setFloatingSignatures}
                   />
                 </M3Card>
@@ -842,6 +845,9 @@ export default function CreateWallScreen() {
               {/* Step 4: Guests & Safety */}
               {activeStep === 'guests' && (
                 <>
+                  <M3Card style={styles.card}>
+                    <KioskBrandingFields config={kioskConfig} setConfig={setKioskConfig} />
+                  </M3Card>
                   <M3Card style={styles.card}>
                     <Text
                       style={[

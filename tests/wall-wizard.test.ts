@@ -369,3 +369,41 @@ it('applying a preset keeps review labels and custom wording while changing the 
   assert.equal(custom.engagement_config.keepsake_headline, 'My story');
   assert.equal(applyWizardPreset(makeDraft(), 'keynote').kiosk_config.attract_headline, 'Tap to Sign the Pledge Wall');
 });
+
+it('previews wall colors independently from kiosk artwork, text and actions', () => {
+  const logo = 'data:image/png;base64,AAAA';
+  const background = 'data:image/jpeg;base64,BBBB';
+  const draft = makeDraft({
+    submission_type: 'textarea',
+    kiosk_config: { ...DEFAULT_KIOSK_CONFIG, logo_data_url: logo, background_data_url: background, attract_enabled: true,
+      heading: 'Cinema kiosk', welcome_text: 'Tell your story', submit_label: 'Send it', background_color: '#AABBCC',
+      surface_color: '#FAFAFA', text_color: '#234567', accent_color: '#667788' },
+    engagement_config: { ...DEFAULT_ENGAGEMENT_CONFIG, board_color: '#001122', card_color: '#222244', ink_color: '#EEEEDD', accent_color: '#FF8041' },
+  });
+  const wall = renderPreview(draft, 'wall');
+  for (const value of ['#001122', '#222244', '#EEEEDD', '#FF8041']) assert.ok(wall.includes(value), value);
+  for (const value of [logo, background, 'Cinema kiosk', 'Send it']) assert.ok(!wall.includes(value), value);
+  for (const mode of ['kiosk', 'attract'] as const) {
+    const preview = renderPreview(draft, mode);
+    for (const value of [logo, background, 'Cinema kiosk', 'Tell your story', '#AABBCC', '#234567', '#667788']) assert.ok(preview.includes(value), value);
+  }
+  assert.ok(renderPreview(draft, 'kiosk').includes('Send it'));
+});
+
+it('summarizes a custom Classic card even when the previous preference was floating ink', () => {
+  const draft = makeDraft({ engagement_config: { ...DEFAULT_ENGAGEMENT_CONFIG, card_color: '#FFFFFF' } });
+  const style = buildWizardReviewSummary(draft).find(row => row.step === 'style')!;
+  assert.match(style.items.join(' '), /Paper cards/);
+});
+
+it('keeps floating signatures legible on a custom dark Classic board', () => {
+  const draft = makeDraft({ engagement_config: { ...DEFAULT_ENGAGEMENT_CONFIG, board_color: '#050505' } });
+  assert.match(renderPreview(draft, 'wall'), /stroke="#FFFFFF" stroke-width="2.3"/);
+});
+
+it('counts reviews in the review wall preview header and pledges in illustration mode', () => {
+  const draft = makeDraft({ show_showcase_header: true });
+  assert.match(renderPreview(draft, 'wall'), /4 Pledges/);
+  const review = switchWizardSubmissionType(draft, 'textarea');
+  assert.ok(renderPreview(review, 'wall').includes('4 Reviews'));
+});

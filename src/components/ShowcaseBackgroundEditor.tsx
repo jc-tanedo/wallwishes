@@ -2,7 +2,9 @@
 
 import { Button, Card } from 'm3-expressive-react';
 import { Save } from 'lucide-react';
-import { DEFAULT_SHOWCASE_BACKGROUND, type PledgeRecord, type SessionAdmin, SessionPublic, type ShowcaseBackground } from '@/lib/types';
+import { canFloat, classicSurface, wallInk } from '@/lib/branding';
+import { getReviewGrid, getWallStyle } from '@/lib/wall-styles';
+import { isVisiblePledge, DEFAULT_SHOWCASE_BACKGROUND, type PledgeRecord, type SessionAdmin, type SessionPublic, type ShowcaseBackground } from '@/lib/types';
 import { AnimatedSignature } from './AnimatedSignature';
 import { ReviewCard } from './ReviewReveal';
 import { LogoUploader } from './LogoUploader';
@@ -28,7 +30,13 @@ interface ShowcaseBackgroundEditorProps {
 export function ShowcaseBackgroundEditor({
   session, pledges, background, onChange, onSave, saving,
 }: ShowcaseBackgroundEditorProps) {
-  const previewPledges = pledges.filter((pledge) => !pledge.is_hidden).slice(0, 6);
+  const previewPledges = pledges.filter(isVisiblePledge).slice(0, 6);
+  const colors = session.engagement_config;
+  const theme = getWallStyle(colors.wall_style, colors);
+  const floating = session.floating_signatures && canFloat(colors);
+  const surface = theme || floating ? undefined : classicSurface(colors, false);
+  const ink = theme?.inkColor ?? wallInk(colors, floating);
+  const reviewGrid = session.submission_type === 'textarea' ? getReviewGrid(theme) : undefined;
 
   return (
     <form
@@ -106,6 +114,7 @@ export function ShowcaseBackgroundEditor({
       <Card variant="outlined" className="flex flex-col gap-3 rounded-[24px] p-5">
         <h2 className="font-brand text-lg font-bold">Wall preview <span className="text-xs font-normal">16:9</span></h2>
         <div
+          style={{ background: theme?.boardBackground ?? colors.board_color, '--color-amber-500': colors.accent_color } as React.CSSProperties}
           className="relative flex aspect-video flex-col overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)]"
         >
           <ShowcaseBackgroundLayer background={background} />
@@ -117,17 +126,23 @@ export function ShowcaseBackgroundEditor({
           )}
           <div className="relative grid min-h-0 flex-1 grid-cols-3 auto-rows-fr gap-2 p-3">
             {previewPledges.map((pledge) => (
-              <div key={pledge.id} className={[
+              <div key={pledge.id} style={{ background: theme?.cardBackground(pledge.id) ?? surface, color: ink,
+                borderColor: colors.accent_color ?? undefined,
+                padding: reviewGrid ? 0 : undefined,
+              }} className={[
                 'flex min-h-0 flex-col items-center justify-center p-2',
-                !session.floating_signatures && 'rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)]',
+                !theme && !floating && 'rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)]',
               ].filter(Boolean).join(' ')}>
-                <div className={[
+                <div style={{
+                  backgroundColor: surface,
+                  ...reviewGrid,
+                }} className={[
                   'flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden',
-                  !session.floating_signatures && 'rounded-lg bg-white',
+                  !theme && !floating && session.submission_type !== 'textarea' && 'rounded-lg bg-white',
                 ].filter(Boolean).join(' ')}>
                   {session.submission_type === 'textarea'
-                    ? <ReviewCard compact text={pledge.review_text ?? ''} rating={pledge.rating} name={session.show_pledge_names ? pledge.name : null} organization={pledge.organization} className="text-xs shadow-none" />
-                    : <AnimatedSignature strokeData={pledge.signature_strokes} inkColor={session.floating_signatures ? 'var(--md-sys-color-on-surface)' : '#111827'} className="h-full w-full" />}
+                    ? <ReviewCard compact fit cardStyle={{ color: ink ?? 'inherit' }} text={pledge.review_text ?? ''} rating={pledge.rating} name={session.show_pledge_names ? pledge.name : null} organization={pledge.organization} className="col-start-2 row-start-2 h-full min-h-0 shadow-none" />
+                    : <AnimatedSignature strokeData={pledge.signature_strokes} inkColor={ink ?? (floating ? 'var(--md-sys-color-on-surface)' : '#111827')} className="h-full w-full" />}
                 </div>
                 {session.submission_type !== 'textarea' && session.show_pledge_names && pledge.name && <span className="w-full truncate text-center text-xs">{pledge.name}</span>}
               </div>

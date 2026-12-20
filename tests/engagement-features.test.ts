@@ -199,3 +199,33 @@ describe('Engagement config, hashtags, goal milestones, and collage layout', () 
     assert.equal(sessionBackupSchema.safeParse(legacyBackup).success, true);
   });
 });
+
+it('keeps rotated collage cards apart after a deletion, including highlighted cards and resizes', () => {
+  for (const [width, height] of [[1440, 760], [390, 790], [2400, 540], [1808, 250]]) {
+    for (const [cols, rows] of [[2, 4], [3, 2], [8, 6], [2, 1]]) {
+      const ids = Array.from({ length: cols * rows }, (_, i) => 'review-' + i);
+      for (let removed = 0; removed < ids.length; removed++) {
+        const remaining = ids.filter((_, i) => i !== removed).slice(0, rows === 4 ? 4 : ids.length);
+        const placements = computeCollagePlacements(remaining, cols, rows, width / height);
+        assert.equal(placements.length, remaining.length);
+        const boxes = placements.map(p => {
+          const angle = Math.abs(p.rotationDeg) * Math.PI / 180;
+          const w = width * p.widthPercent / 100 * p.scale * 1.04;
+          const h = height * p.heightPercent / 100 * p.scale * 1.04;
+          const x = width * p.leftPercent / 100;
+          const y = height * p.topPercent / 100;
+          const dx = (w * Math.cos(angle) + h * Math.sin(angle)) / 2;
+          const dy = (w * Math.sin(angle) + h * Math.cos(angle)) / 2;
+          return { left: x - dx, right: x + dx, top: y - dy, bottom: y + dy };
+        });
+        for (const [i, a] of boxes.entries()) {
+          assert.ok(a.left >= 0 && a.right <= width && a.top >= 0 && a.bottom <= height, 'card escaped the board');
+          for (const b of boxes.slice(i + 1)) {
+            assert.ok(a.right < b.left || b.right < a.left || a.bottom < b.top || b.bottom < a.top,
+              'overlap at ' + width + 'x' + height + ' after deleting ' + ids[removed]);
+          }
+        }
+      }
+    }
+  }
+});

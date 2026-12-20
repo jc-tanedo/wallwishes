@@ -288,6 +288,7 @@ describe('Health endpoint capabilities', () => {
         headerAdminSse: true,
         accessCardExport: true,
         reviewWalls: true,
+        branding: true,
       },
     });
 
@@ -307,6 +308,7 @@ describe('Health endpoint capabilities', () => {
         headerAdminSse: true,
         accessCardExport: true,
         reviewWalls: true,
+        branding: true,
       },
     });
   });

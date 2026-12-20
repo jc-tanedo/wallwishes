@@ -61,7 +61,8 @@ export async function requireSessionAndAdmin(
 const BODY_LIMITS = {
   auth: ['WALLWISHES_AUTH_BODY_BYTES', MAX_AUTH_BODY_BYTES],
   pledge: ['WALLWISHES_PLEDGE_BODY_BYTES', MAX_PLEDGE_BODY_BYTES],
-  session: ['WALLWISHES_SESSION_BODY_BYTES', 6 * 1024 * 1024],
+  // Event and kiosk logos plus the wall and kiosk backgrounds, encoded as data URLs.
+  session: ['WALLWISHES_SESSION_BODY_BYTES', 12 * 1024 * 1024],
   backup: ['WALLWISHES_BACKUP_BODY_BYTES', 25 * 1024 * 1024],
 } as const;
 

@@ -62,7 +62,7 @@ function wrapReview(review: string, maxWidth: number, fontSize: number): string[
 export function buildReviewSvg(
   review: string,
   rating?: number | null,
-  options: { width?: number; height?: number; x?: number; y?: number; background?: string | null; inkColor?: string; compact?: boolean } = {}
+  options: { width?: number; height?: number; x?: number; y?: number; background?: string | null; inkColor?: string; accentColor?: string | null; compact?: boolean } = {}
 ): string {
   review = sanitizeReviewText(review);
   const width = options.width ?? 800;
@@ -97,7 +97,7 @@ export function buildReviewSvg(
   const stars = Math.min(5, Math.max(0, rating ?? 0));
   const size = fontSize * 0.8;
   const starMarkup = hasRating
-    ? `<g aria-label="${stars} out of 5 stars" fill="#d97706">${Array.from({ length: stars }, (_, i) =>
+    ? `<g aria-label="${stars} out of 5 stars" fill="${escapeXml(options.accentColor ?? '#d97706')}">${Array.from({ length: stars }, (_, i) =>
         `<path transform="translate(${width / 2 + (i - stars / 2) * size} ${top}) scale(${size / 24})" d="M12 1L15 8L23 9L17 15L19 23L12 19L5 23L7 15L1 9L9 8Z"/>`
       ).join('')}</g>`
     : '';

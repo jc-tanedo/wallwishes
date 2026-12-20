@@ -1,3 +1,4 @@
+import type { WallColors } from './branding';
 import { hashUnit } from './engagement';
 
 // The live wall and the offline poster renderer use the same self-contained SVG artwork.
@@ -17,14 +18,14 @@ function corkGrain() {
 }
 
 const grain = corkGrain();
-export function boardSvg(height: number, y = 0) {
+export function boardSvg(height: number, y = 0, colors?: WallColors) {
   return `<svg xmlns="http://www.w3.org/2000/svg" id="corkboard" y="${y}" width="1920" height="${height}" viewBox="0 0 1920 ${height}" preserveAspectRatio="none">
     <defs>
       <pattern id="grain" patternUnits="userSpaceOnUse" width="72" height="72">${grain}</pattern>
       <linearGradient id="cork" x2="85%" y2="100%"><stop stop-color="#e3a575"/><stop offset="1" stop-color="#b86e41"/></linearGradient>
       <linearGradient id="wood" x2="100%" y2="65%"><stop stop-color="#ffe0b3"/><stop offset=".48" stop-color="#d4975a"/><stop offset="1" stop-color="#aa642f"/></linearGradient>
     </defs>
-    <rect width="100%" height="100%" fill="url(#cork)"/>
+    <rect width="100%" height="100%" fill="${colors?.board_color ?? 'url(#cork)'}"/>
     <rect width="100%" height="100%" fill="url(#grain)" stroke="#55210b" stroke-opacity=".28" stroke-width="62"/>
     <rect width="100%" height="100%" fill="none" stroke="#713914" stroke-width="50"/>
     <rect width="100%" height="100%" fill="none" stroke="url(#wood)" stroke-width="44"/>
@@ -41,9 +42,9 @@ export function noteTilt(id: string) {
 }
 
 // Only the hash selects colors. Never interpolate user data into the SVG.
-export function noteSvg(id: string, index: number, width: number, height: number) {
-  const paper = papers[Math.floor(hashUnit(id, 7) * papers.length)];
-  const pin = pins[Math.floor(hashUnit(id, 13) * pins.length)];
+export function noteSvg(id: string, index: number, width: number, height: number, colors?: WallColors) {
+  const paper = colors?.card_color ?? papers[Math.floor(hashUnit(id, 7) * papers.length)];
+  const pin = colors?.accent_color ?? pins[Math.floor(hashUnit(id, 13) * pins.length)];
   const lines = paper === '#fbfaf5' || paper === '#fff1b6'
     ? '<path d="M8 44h284M8 65h284M8 86h284M8 107h284M8 128h284M8 149h284M8 170h284M8 191h284M8 212h258" stroke="#818da3" opacity=".25"/>' : '';
   const sheet = 'M5 14H294V192Q293 236 229 239H5Z';

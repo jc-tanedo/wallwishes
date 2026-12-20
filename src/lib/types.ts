@@ -1,3 +1,4 @@
+import { imageDataUrlSchema } from './branding';
 import { z } from 'zod';
 import { DEFAULT_REVIEW_ANIMATION, DEFAULT_SUBMISSION_TYPE, MAX_REVIEW_LENGTH, REVIEW_ANIMATIONS, SUBMISSION_TYPES, resolveSubmissionDefaults, sanitizeReviewText, type ReviewAnimation, type SubmissionType } from './review';
 import {
@@ -298,15 +299,6 @@ const hexColorSchema = z
   .string()
   .trim()
   .regex(/^#[0-9a-fA-F]{6}$/, 'Seed color must be a 6-digit hex color like #4A3B8C');
-
-function imageDataUrlSchema(label: string) {
-  return z.string()
-    .max(2_800_000, label + ' image must be under 2 MB')
-    .regex(
-      /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/,
-      label + ' must be a valid PNG, JPEG, or WebP image'
-    );
-}
 
 export const logoDataUrlSchema = z
   .union([z.literal(''), z.null(), imageDataUrlSchema('Logo')])

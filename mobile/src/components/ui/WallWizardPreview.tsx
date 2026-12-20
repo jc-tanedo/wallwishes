@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg';
 import { Clock, Lock, PenLine, ShieldCheck, Sparkles } from 'lucide-react-native';
+import { canFloat, classicSurface, kioskColors, kioskPresentation, wallInk } from '@wallwishes/branding';
 import { DEFAULT_KIOSK_CONFIG } from '@wallwishes/session-config';
 import { REVIEW_ANIMATION_OPTIONS, resolveSubmissionDefaults } from '@wallwishes/review';
 import { FIELDS_CONFIG_KEYS, getWallStyleOption } from '@wallwishes/types';
@@ -58,7 +59,7 @@ export function WallWizardPreview({
     reveal.start();
     return () => reveal.stop();
   }, [draft.submission_type, draft.review_animation, reducedMotion, revealOpacity, revealOffset]);
-  const screenPalette = useMemo(
+  const basePalette = useMemo(
     () => buildM3Palette(draft.seed_color, draft.default_theme),
     [draft.seed_color, draft.default_theme]
   );
@@ -77,21 +78,44 @@ export function WallWizardPreview({
     previewMode,
     draft.kiosk_config.attract_enabled
   );
+  const colors = draft.engagement_config;
+  const accentColor = colors.accent_color || styleOption.preview.accent;
+  const kiosk = draft.kiosk_config;
+  const { rating: ratingColor, panel } = kioskPresentation(kiosk);
+  const brand = kioskColors(kiosk);
+  const screenPalette = effectivePreviewMode === 'wall' ? basePalette : {
+    ...basePalette,
+    primary: brand.primary ?? basePalette.primary,
+    onPrimary: brand['on-primary'] ?? basePalette.onPrimary,
+    surface: brand.surface ?? basePalette.surface,
+    surfaceContainerLow: kiosk.surface_color || basePalette.surfaceContainerLow,
+    surfaceContainerLowest: kiosk.surface_color || basePalette.surfaceContainerLowest,
+    onSurface: brand['on-surface'] ?? basePalette.onSurface,
+    onSurfaceVariant: brand['on-surface-variant'] ?? basePalette.onSurfaceVariant,
+  };
+  const kioskLogo = kiosk.logo_data_url || draft.logo_data_url;
+  const kioskBackdrop = kiosk.background_data_url && (
+    <Image source={{ uri: kiosk.background_data_url }} resizeMode="cover"
+      style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} />
+  );
   const showNameOnWall = draft.show_pledge_names && draft.fields_config.name.enabled;
   const attractHeadline =
     draft.kiosk_config.attract_headline.trim() || defaults.attractHeadline || DEFAULT_KIOSK_CONFIG.attract_headline;
   const attractSubtext = draft.kiosk_config.attract_subtext.trim();
 
-  const boardColor = isClassic ? screenPalette.surface : styleOption.preview.board;
+  const boardColor = colors.board_color ?? (isClassic ? screenPalette.surface : styleOption.preview.board);
   const boardBorder = isClassic ? screenPalette.outlineVariant : styleOption.preview.boardBorder;
-  const cardBg = isClassic ? screenPalette.surfaceContainerLowest : styleOption.preview.card;
-  const cardBorder = isClassic ? screenPalette.outlineVariant : styleOption.preview.cardBorder;
-  const inkColor = isClassic
+  const floating = draft.floating_signatures && canFloat(colors);
+  const cardBg = isClassic
+    ? floating ? 'transparent' : classicSurface(colors, false) ?? screenPalette.surfaceContainerLowest
+    : colors.card_color ?? styleOption.preview.card;
+  const cardBorder = colors.accent_color ?? (isClassic ? screenPalette.outlineVariant : styleOption.preview.cardBorder);
+  const inkColor = wallInk(colors, floating) ?? (isClassic
     ? draft.floating_signatures
       ? screenPalette.onSurface
       : '#111827'
-    : styleOption.preview.ink;
-  const nameColor = isClassic ? screenPalette.onSurface : styleOption.preview.ink;
+    : styleOption.preview.ink);
+  const nameColor = wallInk(colors, floating) ?? (isClassic ? screenPalette.onSurface : styleOption.preview.ink);
 
   const enabledFields = FIELDS_CONFIG_KEYS
     .filter((key) => draft.fields_config[key].enabled)
@@ -231,39 +255,39 @@ export function WallWizardPreview({
 
           <View style={styles.svgStage}>
             {draft.submission_type === 'textarea' ? (
-              <Animated.View style={[styles.reviewSample, { backgroundColor: cardBg, borderColor: cardBorder, opacity: revealOpacity, transform: [{ translateY: revealOffset }] }]}>
+              <Animated.View style={[styles.reviewSample, { backgroundColor: cardBg, borderColor: floating ? 'transparent' : cardBorder, opacity: revealOpacity, transform: [{ translateY: revealOffset }] }]}>
                 <View style={styles.reviewArtRow}>
                   <Svg viewBox="0 0 180 28" width="100%" height={28}>
                     <Rect x="0" y="0" width="180" height="28" rx="8" fill={cardBg} />
                     {draft.review_animation === 'constellation' ? (
                       <>
                         {[20, 42, 74, 106, 138, 164].map((x, index) => (
-                          <Circle key={x} cx={x} cy={index % 2 ? 8 : 19} r={index === 2 ? 3 : 1.8} fill={styleOption.preview.accent} opacity={0.85} />
+                          <Circle key={x} cx={x} cy={index % 2 ? 8 : 19} r={index === 2 ? 3 : 1.8} fill={accentColor} opacity={0.85} />
                         ))}
-                        <Path d="M20 19 L42 8 L74 19 L106 8 L138 19 L164 8" fill="none" stroke={styleOption.preview.accent} strokeOpacity={0.45} strokeWidth={1} />
+                        <Path d="M20 19 L42 8 L74 19 L106 8 L138 19 L164 8" fill="none" stroke={accentColor} strokeOpacity={0.45} strokeWidth={1} />
                       </>
                     ) : draft.review_animation === 'ink-bloom' ? (
                       <>
-                        <Circle cx="90" cy="14" r="13" fill={styleOption.preview.accent} opacity={0.12} />
-                        <Circle cx="90" cy="14" r="8" fill={styleOption.preview.accent} opacity={0.22} />
-                        <Circle cx="90" cy="14" r="3" fill={styleOption.preview.accent} />
+                        <Circle cx="90" cy="14" r="13" fill={accentColor} opacity={0.12} />
+                        <Circle cx="90" cy="14" r="8" fill={accentColor} opacity={0.22} />
+                        <Circle cx="90" cy="14" r="3" fill={accentColor} />
                       </>
                     ) : draft.review_animation === 'handwritten' ? (
                       <>
-                        <Path d="M18 17 C34 4 43 23 59 12 S83 7 94 16 S119 21 132 10 S151 8 163 15" fill="none" stroke={styleOption.preview.accent} strokeWidth={2.4} strokeLinecap="round" />
-                        <Circle cx="18" cy="17" r={2} fill={styleOption.preview.accent} />
+                        <Path d="M18 17 C34 4 43 23 59 12 S83 7 94 16 S119 21 132 10 S151 8 163 15" fill="none" stroke={accentColor} strokeWidth={2.4} strokeLinecap="round" />
+                        <Circle cx="18" cy="17" r={2} fill={accentColor} />
                       </>
                     ) : draft.review_animation === 'living-typography' ? (
                       <>
-                        <Rect x="22" y="10" width="28" height="8" rx={4} fill={styleOption.preview.accent} opacity={0.28} />
-                        <Rect x="56" y="6" width="66" height="16" rx={8} fill={styleOption.preview.accent} opacity={0.62} />
-                        <Rect x="128" y="10" width="30" height="8" rx={4} fill={styleOption.preview.accent} opacity={0.34} />
+                        <Rect x="22" y="10" width="28" height="8" rx={4} fill={accentColor} opacity={0.28} />
+                        <Rect x="56" y="6" width="66" height="16" rx={8} fill={accentColor} opacity={0.62} />
+                        <Rect x="128" y="10" width="30" height="8" rx={4} fill={accentColor} opacity={0.34} />
                       </>
                     ) : (
                       <>
-                        <Rect x="12" y="7" width={draft.review_animation === 'kinetic' ? 48 : 34} height={draft.review_animation === 'kinetic' ? 18 : 14} rx={draft.review_animation === 'sticky-note' ? 2 : draft.review_animation === 'typewriter' ? 0 : 7} fill={styleOption.preview.accent} opacity={0.2} />
-                        <Rect x="52" y="7" width={draft.review_animation === 'kinetic' ? 82 : 74} height={draft.review_animation === 'kinetic' ? 14 : 14} rx={draft.review_animation === 'typewriter' ? 0 : 7} fill={styleOption.preview.accent} opacity={0.52} />
-                        <Rect x="132" y="7" width={draft.review_animation === 'kinetic' ? 28 : 36} height={draft.review_animation === 'kinetic' ? 10 : 14} rx={draft.review_animation === 'sticky-note' ? 2 : draft.review_animation === 'typewriter' ? 0 : 7} fill={styleOption.preview.accent} opacity={0.28} />
+                        <Rect x="12" y="7" width={draft.review_animation === 'kinetic' ? 48 : 34} height={draft.review_animation === 'kinetic' ? 18 : 14} rx={draft.review_animation === 'sticky-note' ? 2 : draft.review_animation === 'typewriter' ? 0 : 7} fill={accentColor} opacity={0.2} />
+                        <Rect x="52" y="7" width={draft.review_animation === 'kinetic' ? 82 : 74} height={draft.review_animation === 'kinetic' ? 14 : 14} rx={draft.review_animation === 'typewriter' ? 0 : 7} fill={accentColor} opacity={0.52} />
+                        <Rect x="132" y="7" width={draft.review_animation === 'kinetic' ? 28 : 36} height={draft.review_animation === 'kinetic' ? 10 : 14} rx={draft.review_animation === 'sticky-note' ? 2 : draft.review_animation === 'typewriter' ? 0 : 7} fill={accentColor} opacity={0.28} />
                       </>
                     )}
                   </Svg>
@@ -272,14 +296,14 @@ export function WallWizardPreview({
                   “A beautiful evening that made every guest feel welcome.”
                 </Text>
                 <View style={styles.reviewMetaRow}>
-                  <Text style={[styles.reviewStars, { color: styleOption.preview.accent }]}>★★★★★</Text>
+                  <Text style={[styles.reviewStars, { color: accentColor }]}>★★★★★</Text>
                   {showNameOnWall && (
                     <Text numberOfLines={1} style={[styles.reviewName, { color: nameColor, fontFamily: FONTS.bodyMedium }]}>
                       Elena R.
                     </Text>
                   )}
                 </View>
-                <Text numberOfLines={1} style={[styles.reviewRevealLabel, { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyMedium }]}>
+                <Text numberOfLines={1} style={[styles.reviewRevealLabel, { color: nameColor, fontFamily: FONTS.bodyMedium }]}>
                   {selectedReveal?.label ?? 'Living Typography'}
                 </Text>
               </Animated.View>
@@ -313,9 +337,9 @@ export function WallWizardPreview({
                 const h = 60;
                 const cx = x + w / 2;
                 const tilt = isCollage ? (idx === 0 ? -4 : 3.5) : wallStyle === 'corkboard' ? (idx === 0 ? -2 : 2) : 0;
-                const fill = wallStyle === 'corkboard' && idx === 1 ? '#81D6FA' : cardBg;
-                const accent = wallStyle === 'corkboard' && idx === 1 ? '#168BB7' : styleOption.preview.accent;
-                const showCardFrame = !isClassic || !draft.floating_signatures;
+                const fill = colors.card_color || (wallStyle === 'corkboard' && idx === 1 ? '#81D6FA' : cardBg);
+                const accent = colors.accent_color || (wallStyle === 'corkboard' && idx === 1 ? '#168BB7' : accentColor);
+                const showCardFrame = !floating;
 
                 return (
                   <G key={idx} transform={`rotate(${tilt} ${cx} ${y + h / 2})`}>
@@ -349,7 +373,7 @@ export function WallWizardPreview({
                           width={w}
                           height={h}
                           rx={wallStyle === 'guestbook' || wallStyle === 'gala' || wallStyle === 'blueprint' ? 2 : 6}
-                          fill={isClassic ? '#FFFFFF' : fill}
+                          fill={isClassic && !colors.card_color ? '#FFFFFF' : fill}
                           stroke={cardBorder}
                           strokeWidth={1.3}
                         />
@@ -434,10 +458,11 @@ export function WallWizardPreview({
             },
           ]}
         >
+          {kioskBackdrop}
           <View
             style={[
               styles.attractDelayPill,
-              { backgroundColor: screenPalette.surfaceContainerHigh },
+              { backgroundColor: kiosk.surface_color || screenPalette.surfaceContainerHigh },
             ]}
           >
             <Clock size={10} color={screenPalette.onSurfaceVariant} />
@@ -451,50 +476,53 @@ export function WallWizardPreview({
             </Text>
           </View>
 
-          {draft.logo_data_url ? (
+          {kioskLogo ? (
             <View style={styles.attractLogoWrap}>
-              <Image source={{ uri: draft.logo_data_url }} style={styles.attractLogo} />
+              <Image source={{ uri: kioskLogo }} style={styles.attractLogo} />
             </View>
           ) : null}
 
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.attractEyebrow,
-              { color: screenPalette.primary, fontFamily: FONTS.bodyBold },
-            ]}
-          >
-            {displayTitle}
-          </Text>
-          <Text
-            numberOfLines={2}
-            style={[
-              styles.attractHeadline,
-              { color: screenPalette.onSurface, fontFamily: FONTS.brandBold },
-            ]}
-          >
-            {attractHeadline}
-          </Text>
-          {attractSubtext ? (
+          <View style={{ alignItems: 'center', gap: 6, padding: 6, borderRadius: 10,
+            backgroundColor: panel ? screenPalette.surfaceContainerLow : undefined }}>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.attractEyebrow,
+                { color: kiosk.surface_color || kiosk.text_color ? screenPalette.onSurface : screenPalette.primary, fontFamily: FONTS.bodyBold },
+              ]}
+            >
+              {kiosk.heading?.trim() || displayTitle}
+            </Text>
             <Text
               numberOfLines={2}
               style={[
-                styles.attractSubtext,
-                { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
+                styles.attractHeadline,
+                { color: screenPalette.onSurface, fontFamily: FONTS.brandBold },
               ]}
             >
-              {attractSubtext}
+              {attractHeadline}
             </Text>
-          ) : null}
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.attractPrompt,
-              { color: screenPalette.onSurface, fontFamily: FONTS.bodyRegular },
-            ]}
-          >
-            “{displayPrompt}”
-          </Text>
+            {attractSubtext ? (
+              <Text
+                numberOfLines={2}
+                style={[
+                  styles.attractSubtext,
+                  { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
+                ]}
+              >
+                {attractSubtext}
+              </Text>
+            ) : null}
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.attractPrompt,
+                { color: screenPalette.onSurface, fontFamily: FONTS.bodyRegular },
+              ]}
+            >
+              “{kiosk.welcome_text?.trim() || displayPrompt}”
+            </Text>
+          </View>
           <View style={[styles.attractCta, { backgroundColor: screenPalette.primary }]}>
             <PenLine size={11} color={screenPalette.onPrimary} />
             <Text
@@ -503,7 +531,7 @@ export function WallWizardPreview({
                 { color: screenPalette.onPrimary, fontFamily: FONTS.brandBold },
               ]}
             >
-              Tap anywhere to sign
+              {draft.submission_type === 'textarea' ? 'Tap anywhere to review' : 'Tap anywhere to sign'}
             </Text>
           </View>
         </Pressable>
@@ -518,9 +546,10 @@ export function WallWizardPreview({
             },
           ]}
         >
-          <View style={styles.kioskHeader}>
-            {draft.logo_data_url ? (
-              <Image source={{ uri: draft.logo_data_url }} style={styles.kioskLogo} />
+          {kioskBackdrop}
+          <View style={[styles.kioskHeader, { backgroundColor: kiosk.surface_color || screenPalette.surfaceContainerLow }]}>
+            {kioskLogo ? (
+              <Image source={{ uri: kioskLogo }} style={styles.kioskLogo} />
             ) : null}
             <View style={styles.kioskTitleWrap}>
               <Text
@@ -530,7 +559,7 @@ export function WallWizardPreview({
                   { color: screenPalette.onSurface, fontFamily: FONTS.brandBold },
                 ]}
               >
-                {displayTitle}
+                {kiosk.heading?.trim() || displayTitle}
               </Text>
               <Text
                 numberOfLines={2}
@@ -539,7 +568,7 @@ export function WallWizardPreview({
                   { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyRegular },
                 ]}
               >
-                {displayPrompt}
+                {kiosk.welcome_text?.trim() || displayPrompt}
               </Text>
             </View>
           </View>
@@ -597,7 +626,7 @@ export function WallWizardPreview({
           )}
 
           {draft.submission_type === 'textarea' && (
-            <View style={styles.ratingRow}>
+            <View style={[styles.ratingRow, { backgroundColor: screenPalette.surfaceContainerLow }]}>
               <Text style={[styles.ratingLabel, { color: screenPalette.onSurfaceVariant, fontFamily: FONTS.bodyMedium }]}>Optional rating</Text>
               <View style={styles.ratingStars}>
                 {[1, 2, 3, 4, 5].map((rating) => (
@@ -608,7 +637,7 @@ export function WallWizardPreview({
                     onPress={() => setSelectedRating(selectedRating === rating ? null : rating)}
                     hitSlop={4}
                   >
-                    <Text style={[styles.ratingStar, { color: rating <= (selectedRating ?? 0) ? '#D18A20' : screenPalette.outlineVariant }]}>★</Text>
+                    <Text style={[styles.ratingStar, { color: rating <= (selectedRating ?? 0) ? ratingColor ?? '#D18A20' : screenPalette.outlineVariant }]}>★</Text>
                   </Pressable>
                 ))}
               </View>
@@ -652,7 +681,7 @@ export function WallWizardPreview({
             </View>
             <View style={[styles.submitPill, { backgroundColor: screenPalette.primary }]}>
               <Text style={[styles.submitPillText, { color: screenPalette.onPrimary, fontFamily: FONTS.brandBold }]}>
-                {draft.submission_type === 'textarea' ? 'Share Review' : 'Sign & Join'}
+                {kiosk.submit_label?.trim() || (draft.submission_type === 'textarea' ? 'Submit Review' : 'Submit Pledge')}
               </Text>
             </View>
           </View>

@@ -53,6 +53,7 @@ function normalizeCachedSession(raw: SessionPublic | SessionAdmin): SessionAdmin
     rawKiosk && 'unlock_pin' in rawKiosk
       ? rawKiosk
       : {
+          ...rawKiosk,
           lock_enabled: Boolean(rawKiosk?.lock_enabled),
           unlock_pin: '',
           attract_enabled: Boolean(rawKiosk?.attract_enabled),

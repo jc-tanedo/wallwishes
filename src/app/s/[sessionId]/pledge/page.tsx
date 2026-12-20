@@ -32,6 +32,7 @@ import { QrCodeCard } from '@/components/QrCodeCard';
 import { SignaturePad } from '@/components/SignaturePad';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { shareKeepsakePng } from '@/lib/keepsake-client';
+import { kioskColors, kioskPresentation } from '@/lib/branding';
 import { isKioskLocked } from '@/lib/session-config';
 import { useKioskScreen } from '@/lib/live-session/react';
 import { isVisiblePledge, normalizeFieldsConfig } from '@/lib/types';
@@ -210,6 +211,19 @@ export default function PledgeKioskPage() {
 
   const fc = normalizeFieldsConfig(session.fields_config);
   const kioskConfig = session.kiosk_config;
+  const logo = kioskConfig.logo_data_url || session.logo_data_url;
+  const heading = kioskConfig.heading || session.title;
+  const welcome = kioskConfig.welcome_text || session.pledge_statement;
+  const background = kioskConfig.background_data_url;
+  const presentation = kioskPresentation(kioskConfig);
+  const kioskStyle = {
+    ...Object.fromEntries(Object.entries(kioskColors(kioskConfig)).map(([key, value]) => [`--md-sys-color-${key}`, value])),
+    color: 'var(--md-sys-color-on-surface)',
+    '--color-amber-500': presentation.rating,
+    backgroundImage: background ? `url("${background}")` : undefined,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+  };
   const kioskLocked = isKioskLocked(kioskConfig, unlockedLocally);
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const kioskUrl = origin ? buildPublicUrl(origin, `/s/${session.id}/pledge`) : '';
@@ -248,23 +262,23 @@ export default function PledgeKioskPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--md-sys-color-surface)]">
+    <div style={kioskStyle} className="min-h-screen flex flex-col bg-[var(--md-sys-color-surface)]">
       {/* Expressive Kiosk Header */}
       <header className="border-b border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-4 py-3 sm:px-8">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3.5">
-            {session.logo_data_url && (
+            {logo && (
               <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white p-1.5 shadow-sm ring-1 ring-black/10">
                 <img
-                  src={session.logo_data_url}
-                  alt={session.title}
+                  src={logo}
+                  alt={heading}
                   className="h-full w-full object-contain"
                 />
               </div>
             )}
             <div className="min-w-0">
-              <h1 className="truncate font-brand text-lg font-bold text-[var(--md-sys-color-on-surface)] sm:text-xl">
-                {session.title}
+              <h1 className="break-words font-brand text-lg font-bold text-[var(--md-sys-color-on-surface)] sm:text-xl">
+                {heading}
               </h1>
               {session.subtitle && (
                 <p className="truncate text-xs font-medium text-[var(--md-sys-color-on-surface-variant)] sm:text-sm">
@@ -390,10 +404,10 @@ export default function PledgeKioskPage() {
 
       {/* Main Intake Workspace */}
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-4 px-4 py-4 sm:px-8 sm:py-5">
-        {session.pledge_statement && (
+        {welcome && (
           <div className="rounded-[24px] bg-[var(--md-sys-color-primary-container)] px-6 py-3.5 text-center text-[var(--md-sys-color-on-primary-container)] shadow-sm">
-            <p className="font-brand text-base font-semibold sm:text-lg">
-              “{session.pledge_statement}”
+            <p className="break-words font-brand text-base font-semibold sm:text-lg">
+              “{welcome}”
             </p>
           </div>
         )}
@@ -502,6 +516,7 @@ export default function PledgeKioskPage() {
 
               <Button
                 type="submit"
+                style={{ maxWidth: '100%', height: 'auto', minHeight: 44, whiteSpace: 'normal', overflowWrap: 'anywhere' }}
                 variant="filled"
                 size="md"
                 disabled={submitting}
@@ -513,7 +528,7 @@ export default function PledgeKioskPage() {
                   )
                 }
               >
-                {submitting ? (isReview ? 'Submitting Review…' : 'Submitting Pledge…') : (isReview ? 'Submit Review' : 'Submit Pledge')}
+                {submitting ? (isReview ? 'Submitting Review…' : 'Submitting Pledge…') : kioskConfig.submit_label || (isReview ? 'Submit Review' : 'Submit Pledge')}
               </Button>
             </div>
           </form>
@@ -695,20 +710,22 @@ export default function PledgeKioskPage() {
                 actions.dismissAttract();
               }
             }}
-            className="fixed inset-0 z-40 flex cursor-pointer flex-col items-center justify-center gap-6 bg-[var(--md-sys-color-surface)]/95 px-6 text-center backdrop-blur-md"
+            style={background ? { backgroundImage: kioskStyle.backgroundImage, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined}
+            className="fixed inset-0 z-40 flex cursor-pointer flex-col items-center justify-center-safe gap-6 overflow-y-auto py-6 bg-[var(--md-sys-color-surface)]/95 px-6 text-center backdrop-blur-md"
           >
-            {session.logo_data_url && (
+            {logo && (
               <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl bg-white p-3 shadow-md ring-1 ring-black/10">
                 <img
-                  src={session.logo_data_url}
-                  alt={session.title}
+                  src={logo}
+                  alt={heading}
                   className="h-full w-full object-contain"
                 />
               </div>
             )}
-            <div className="max-w-2xl space-y-3">
-              <div className="text-sm font-bold uppercase tracking-widest text-[var(--md-sys-color-primary)]">
-                {session.title}
+            <div className="max-w-2xl space-y-3 rounded-3xl break-words p-5" style={{ backgroundColor: presentation.panel ? 'var(--md-sys-color-surface-container-low)' : undefined }}>
+              <div style={{ color: kioskConfig.surface_color || kioskConfig.text_color ? 'var(--md-sys-color-on-surface)' : undefined }}
+                className="text-sm font-bold uppercase tracking-widest text-[var(--md-sys-color-primary)]">
+                {heading}
               </div>
               <h2 className="font-brand text-3xl font-extrabold tracking-tight sm:text-5xl">
                 {kioskConfig.attract_headline}
@@ -718,9 +735,9 @@ export default function PledgeKioskPage() {
                   {kioskConfig.attract_subtext}
                 </p>
               )}
-              {session.pledge_statement && (
+              {welcome && (
                 <p className="pt-2 font-brand text-base italic text-[var(--md-sys-color-on-surface)] opacity-85 sm:text-lg">
-                  “{session.pledge_statement}”
+                  “{welcome}”
                 </p>
               )}
             </div>

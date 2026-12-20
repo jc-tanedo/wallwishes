@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { kioskBrandingSchema, type KioskBranding } from './branding';
 
 import { DEFAULT_ENGAGEMENT_CONFIG, engagementConfigSchema } from './engagement';
 
@@ -83,7 +84,7 @@ export function dirtySessionSettings(
   }));
 }
 
-export interface KioskConfig {
+export interface KioskConfig extends KioskBranding {
   lock_enabled: boolean;
   unlock_pin: string;
   attract_enabled: boolean;
@@ -101,7 +102,7 @@ export const DEFAULT_KIOSK_CONFIG: KioskConfig = {
   attract_subtext: 'Add your signature to the live event wall.',
 };
 
-export const kioskConfigSchema = z.object({
+export const kioskConfigSchema = kioskBrandingSchema.extend({
   lock_enabled: z.boolean().default(false),
   unlock_pin: z
     .string()
@@ -152,6 +153,7 @@ export function normalizeKioskConfig(
       : DEFAULT_KIOSK_CONFIG.attract_subtext;
 
   return {
+    ...kioskBrandingSchema.safeParse(raw).data,
     lock_enabled: Boolean(raw.lock_enabled),
     unlock_pin,
     attract_enabled: Boolean(raw.attract_enabled),

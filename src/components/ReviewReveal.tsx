@@ -1,7 +1,7 @@
 'use client';
 
 import { motion, useReducedMotion, type Target, type Transition } from 'motion/react';
-import type { CSSProperties } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { buildReviewReveal } from '@/lib/review-reveal';
 import type { ReviewAnimation } from '@/lib/review';
 
@@ -21,7 +21,7 @@ export interface ReviewRevealProps {
   compact?: boolean;
 }
 
-type ReviewCardProps = Pick<ReviewRevealProps, 'text' | 'rating' | 'name' | 'organization' | 'className' | 'compact' | 'cardStyle'>;
+type ReviewCardProps = Pick<ReviewRevealProps, 'text' | 'rating' | 'name' | 'organization' | 'className' | 'compact' | 'cardStyle'> & { fit?: boolean };
 
 const animationCardClasses: Record<ReviewAnimation, string> = {
   'living-typography': 'review-reveal--living rounded-[2rem] border border-current/10 bg-white/95 text-slate-950 shadow-2xl dark:bg-slate-950/90 dark:text-slate-50',
@@ -38,14 +38,43 @@ function stars(rating: number, className = '') {
   return <span role="img" aria-label={`${safeRating} out of 5 stars`} className={`shrink-0 tracking-wide text-amber-500 ${className}`}>{'★'.repeat(safeRating)}<span aria-hidden="true" className="opacity-25">{'★'.repeat(5 - safeRating)}</span></span>;
 }
 
-export function ReviewCard({ text, rating, name, organization, className, cardStyle, compact = false }: ReviewCardProps) {
+export function ReviewCard({ text, rating, name, organization, className, cardStyle, compact = false, fit = false }: ReviewCardProps) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const card = ref.current;
+    if (!fit || !card) return;
+
+    const initialFontSize = card.style.fontSize;
+    // Measure the actual wrapping, including the rating and attribution, after resize.
+    const resize = () => {
+      if (!card.clientHeight || !card.clientWidth) return;
+      let low = 1;
+      let high = 20;
+      while (low < high) {
+        const size = Math.ceil((low + high) / 2);
+        card.style.fontSize = `${size}px`;
+        if (card.scrollHeight > card.clientHeight || card.scrollWidth > card.clientWidth) high = size - 1;
+        else low = size;
+      }
+      card.style.fontSize = `${low}px`;
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(card);
+    document.fonts.addEventListener('loadingdone', resize);
+    return () => {
+      observer.disconnect();
+      card.style.fontSize = initialFontSize;
+      document.fonts.removeEventListener('loadingdone', resize);
+    };
+  }, [fit, text, rating, name, organization]);
+
   return (
-    <article style={cardStyle} className={['review-reveal-card relative w-full min-w-0 overflow-hidden rounded-2xl border border-current/10 bg-white/85 text-slate-950 shadow-lg dark:bg-slate-950/85 dark:text-white', compact ? 'review-reveal-card--compact' : '', className].filter(Boolean).join(' ')}>
+    <article ref={ref} style={cardStyle} className={['review-reveal-card relative w-full min-w-0 overflow-hidden rounded-2xl border border-current/10 bg-white/85 text-slate-950 shadow-lg dark:bg-slate-950/85 dark:text-white', compact ? 'review-reveal-card--compact' : '', fit ? 'review-reveal-card--fit' : '', className].filter(Boolean).join(' ')}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <span aria-hidden="true" className="font-serif text-5xl leading-none text-amber-500/90">“</span>
         {rating != null && stars(rating)}
       </div>
-      <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-pretty text-left text-[clamp(.78rem,1.3vw,1.3rem)] leading-relaxed">{text}</p>
+      <p className={`${fit && text.split('\n').length > 10 ? 'whitespace-normal' : 'whitespace-pre-wrap'} break-words [overflow-wrap:anywhere] text-pretty text-left text-[clamp(.78rem,1.3vw,1.3rem)] leading-relaxed`}>{text}</p>
       <div className="mt-4 h-px w-12 bg-current/30" aria-hidden="true" />
       {(name || organization) && <footer className="mt-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-left"><span className="font-semibold">{name}</span>{organization && <span className="text-sm opacity-70">{organization}</span>}</footer>}
     </article>

@@ -25,8 +25,9 @@ import { ReviewCard, ReviewReveal } from '@/components/ReviewReveal';
 import { buildReviewReveal, nextReviewScrollTop } from '@/lib/review-reveal';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ShowcaseBackgroundLayer } from '@/components/ShowcaseBackgroundLayer';
-import { computeGoalProgress } from '@/lib/engagement';
-import { getWallStyle, getWallStyleAnimation, getWallStyleCardPresentation, type WallOverlayEffect } from '@/lib/wall-styles';
+import { canFloat, classicSurface, foreground, wallInk } from '@/lib/branding';
+import { COLLAGE_HIGHLIGHT_SCALE, computeGoalProgress } from '@/lib/engagement';
+import { getReviewGrid, getWallStyle, getWallStyleAnimation, getWallStyleCardPresentation, type WallOverlayEffect } from '@/lib/wall-styles';
 import { useWallScreen } from '@/lib/live-session/react';
 import { wallCollagePage, isSpotlightBlocking } from '@/lib/live-session/wall';
 import { computeWallGridGeometry } from '@/lib/wall-layout';
@@ -108,6 +109,18 @@ export default function ShowcaseWallPage() {
   const landing = landingMeasurement?.pledge.id === landingId ? landingMeasurement : null;
   const spotlightSignatureRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const [boardAspect, setBoardAspect] = useState(16 / 9);
+  const observeGrid = useCallback((element: HTMLDivElement | null) => {
+    gridRef.current = element;
+    if (!element) return;
+    const measure = () => {
+      if (element.clientHeight) setBoardAspect(element.clientWidth / element.clientHeight);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const [hudVisible, setHudVisible] = useState(true);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -163,8 +176,8 @@ export default function ShowcaseWallPage() {
           return;
         }
       }
-      const from = reduceMotion ? null : reviewMode ? measureReview(viewport) : measureSignature(viewport);
-      const target = gridRef.current?.querySelector<HTMLElement>(selector);
+      const from = reduceMotion ? null : reviewMode ? measureReview(viewport?.querySelector('article')) : measureSignature(viewport);
+      const target = gridRef.current?.querySelector<HTMLElement>(reviewMode ? `${selector} article` : selector);
       const to = from ? reviewMode ? measureReview(target) : measureSignature(target) : null;
       if (from && to) setLandingMeasurement({ pledge, from, to, grid });
       finishSpotlight(pledge.id, Boolean(from && to));
@@ -182,7 +195,7 @@ export default function ShowcaseWallPage() {
   }, [pledges, safePage, perPage]);
 
   const collagePlacements = session?.engagement_config.wall_layout === 'collage'
-    ? wallCollagePage(visibleSlice, grid) : [];
+    ? wallCollagePage(visibleSlice, grid, boardAspect) : [];
   const tickerPledges = pledges.filter((p) => Boolean(p.message?.trim()));
   const tickerEnabled = Boolean(session?.engagement_config.show_message_ticker && tickerPledges.length > 0);
 
@@ -238,9 +251,15 @@ export default function ShowcaseWallPage() {
   const reviewMode = session.submission_type === 'textarea';
   const isCollageLayout = engagementConfig.wall_layout === 'collage';
   const wallStyle = engagementConfig.wall_style ?? 'classic';
-  const styleSpec = getWallStyle(wallStyle);
+  const styleSpec = getWallStyle(wallStyle, engagementConfig);
+  const floating = floatingInk && canFloat(engagementConfig);
+  const spotlightColor = classicSurface(engagementConfig, floating);
+  const cardColor = floating ? undefined : spotlightColor;
+  const tileInk = wallInk(engagementConfig, floating);
+  const boardText = engagementConfig.board_color ? foreground(engagementConfig.board_color) : undefined;
   const styleAnim = getWallStyleAnimation(wallStyle, Boolean(reduceMotion));
-  const floatingSignatures = floatingInk || Boolean(styleSpec);
+  const reviewGrid = getReviewGrid(styleSpec);
+  const floatingSignatures = floating || Boolean(styleSpec);
   const goalProgress = computeGoalProgress(pledges.length, engagementConfig);
   const activeTickerPledge = tickerEnabled
     ? tickerPledges[tickerIndex % tickerPledges.length]
@@ -249,6 +268,7 @@ export default function ShowcaseWallPage() {
 
   return (
     <div
+      style={{ backgroundColor: engagementConfig.board_color, '--color-amber-500': engagementConfig.accent_color } as React.CSSProperties}
       onMouseMove={revealHud}
       onPointerDown={revealHud}
       className="relative flex h-screen w-screen flex-col overflow-hidden bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] select-none"
@@ -256,6 +276,7 @@ export default function ShowcaseWallPage() {
       {!styleSpec && <ShowcaseBackgroundLayer background={session.showcase_background} />}
       {showShowcaseHeader && (
         <header
+          style={{ borderColor: engagementConfig.accent_color ?? undefined }}
           className="showcase-header-colors relative shrink-0 border-b-4 border-[var(--md-sys-color-tertiary)] px-6 py-4 shadow-md sm:px-10 sm:py-5"
         >
           <div className="mx-auto flex max-w-[1920px] items-center justify-between gap-6">
@@ -347,13 +368,13 @@ export default function ShowcaseWallPage() {
               <Sparkles className="h-10 w-10" />
             </div>
             <h2
-              style={styleSpec ? { color: styleSpec.boardTextColor } : undefined}
+              style={{ color: boardText ?? styleSpec?.boardTextColor }}
               className="font-brand text-2xl font-bold sm:text-3xl"
             >
               {session?.submission_type === 'textarea' ? 'Waiting for the first review…' : 'Waiting for the first pledge…'}
             </h2>
             <p
-              style={styleSpec ? { color: styleSpec.boardSubTextColor } : undefined}
+              style={{ color: boardText ?? styleSpec?.boardSubTextColor }}
               className="max-w-lg text-sm text-[var(--md-sys-color-on-surface-variant)] sm:text-base"
             >
               {session?.submission_type === 'textarea'
@@ -365,7 +386,7 @@ export default function ShowcaseWallPage() {
           <AnimatePresence mode="wait">
             <motion.div
               key={`${safePage}-${engagementConfig.wall_layout}-${wallStyle}`}
-              ref={gridRef}
+              ref={observeGrid}
               initial={styleAnim.pageTransition.initial}
               animate={styleAnim.pageTransition.animate}
               exit={styleAnim.pageTransition.exit}
@@ -446,20 +467,25 @@ export default function ShowcaseWallPage() {
                         width: `${placement.widthPercent}%`,
                         height: `${placement.heightPercent}%`,
                         zIndex: isNew ? 15 : placement.zIndex,
-                        transform: `translate(-50%, -50%) rotate(${placement.rotationDeg}deg) scale(${isNew ? placement.scale * 1.04 : placement.scale})`,
+                        transform: `translate(-50%, -50%) rotate(${placement.rotationDeg}deg) scale(${isNew ? placement.scale * COLLAGE_HIGHLIGHT_SCALE : placement.scale})`,
                       }),
                     }}
                     className={[
-                      'flex min-h-0 flex-col transition-transform duration-500',
+                      'flex min-h-0 flex-col',
+                      !placement && 'transition-transform duration-500',
                       styleSpec ? 'h-full w-full min-w-0 justify-self-center' : '',
                       !styleSpec && floatingSignatures && !placement && isNew ? 'scale-[1.04]' : '',
                     ].filter(Boolean).join(' ')}
                   >
                     <motion.div
-                      initial={styleSpec && !reduceMotion ? cardEnterAnim.initial : undefined}
-                      animate={cardAnimate}
-                      transition={cardTransition}
+                      initial={styleSpec && !reduceMotion ? placement ? { opacity: 0 } : cardEnterAnim.initial : undefined}
+                      animate={placement && styleSpec ? { opacity: 1 } : cardAnimate}
+                      transition={placement ? { duration: reduceMotion ? 0 : 0.25 } : cardTransition}
                       style={{
+                        backgroundColor: styleSpec ? undefined : cardColor,
+                        borderColor: !styleSpec ? engagementConfig.accent_color ?? undefined : undefined,
+                        '--md-sys-color-on-surface': tileInk,
+                        '--md-sys-color-on-surface-variant': tileInk,
                         ...(styleSpec && {
                           background: cardStyle?.background,
                           transformOrigin: styleAnim.transformOrigin,
@@ -484,12 +510,21 @@ export default function ShowcaseWallPage() {
                     >
                       {styleSpec && isNew && <WallOverlayLayer effect={styleAnim.overlayEffect} />}
                       {session?.submission_type === 'textarea' ? (
-                        <div data-review-id={pledge.id} className={['min-h-0 flex-1 overflow-hidden', isLandingOrSpotlit && 'opacity-0'].filter(Boolean).join(' ')}>
-                          <ReviewCard compact text={pledge.review_text ?? ''} rating={pledge.rating} name={displayName || null} organization={pledge.organization} cardStyle={cardStyle ? { background: cardStyle.background, color: cardStyle.nameColor } : undefined} className={['h-full border-0 p-3 shadow-none', styleSpec ? 'bg-transparent text-inherit' : 'bg-transparent text-[var(--md-sys-color-on-surface)]'].join(' ')} />
+                        <div data-review-id={pledge.id} style={reviewGrid} className={['min-h-0 flex-1 overflow-hidden', isLandingOrSpotlit && 'opacity-0'].filter(Boolean).join(' ')}>
+                          <ReviewCard
+                            compact
+                            fit
+                            text={pledge.review_text ?? ''}
+                            rating={pledge.rating}
+                            name={displayName || null}
+                            organization={pledge.organization}
+                            cardStyle={{ color: cardStyle?.nameColor ?? tileInk, backgroundColor: styleSpec ? undefined : cardColor ?? 'transparent' }}
+                            className="col-start-2 row-start-2 h-full min-h-0 border-0 bg-transparent text-[var(--md-sys-color-on-surface)] shadow-none"
+                          />
                         </div>
                       ) : (
-                        <div data-signature-id={pledge.id} style={cardStyle ? { padding: cardStyle.sigPadding } : undefined} className={['flex min-h-0 flex-1 items-center justify-center overflow-hidden', !styleSpec && 'p-2', !floatingSignatures && 'rounded-2xl bg-white shadow-xs ring-1 ring-black/5'].filter(Boolean).join(' ')}>
-                          <AnimatedSignature strokeData={pledge.signature_strokes} inkColor={styleSpec ? cardStyle?.inkColor : floatingSignatures ? 'var(--md-sys-color-on-surface)' : '#111827'} className={['h-full max-h-full w-full', isLandingOrSpotlit && 'opacity-0'].filter(Boolean).join(' ')} />
+                        <div data-signature-id={pledge.id} style={cardStyle ? { padding: cardStyle.sigPadding } : { backgroundColor: cardColor }} className={['flex min-h-0 flex-1 items-center justify-center overflow-hidden', !styleSpec && 'p-2', !floatingSignatures && 'rounded-2xl bg-white shadow-xs ring-1 ring-black/5'].filter(Boolean).join(' ')}>
+                          <AnimatedSignature strokeData={pledge.signature_strokes} inkColor={tileInk ?? (styleSpec ? cardStyle?.inkColor : floatingSignatures ? 'var(--md-sys-color-on-surface)' : '#111827')} className={['h-full max-h-full w-full', isLandingOrSpotlit && 'opacity-0'].filter(Boolean).join(' ')} />
                         </div>
                       )}
 
@@ -570,7 +605,7 @@ export default function ShowcaseWallPage() {
               );
             })}
             <span
-              style={styleSpec ? { color: styleSpec.boardSubTextColor } : undefined}
+              style={{ color: boardText ?? styleSpec?.boardSubTextColor }}
               className="ml-2 text-xs font-semibold text-[var(--md-sys-color-on-surface-variant)]"
             >
               Page {safePage + 1} / {totalPages}
@@ -614,8 +649,8 @@ export default function ShowcaseWallPage() {
             <div>
               <div className="font-brand text-base font-extrabold tracking-tight sm:text-lg">
                 {celebration.isGoalReached
-                  ? `${engagementConfig.goal_label} Reached! (${celebration.target.toLocaleString()} Pledges)`
-                  : `Milestone Reached: ${celebration.count.toLocaleString()} Pledges (${celebration.percent}%)`}
+                  ? `${engagementConfig.goal_label} Reached! (${celebration.target.toLocaleString()} ${reviewMode ? 'Reviews' : 'Pledges'})`
+                  : `Milestone Reached: ${celebration.count.toLocaleString()} ${reviewMode ? 'Reviews' : 'Pledges'} (${celebration.percent}%)`}
               </div>
               <div className="text-xs font-medium opacity-85">
                 Thank you to everyone contributing to {session.title}!
@@ -650,7 +685,7 @@ export default function ShowcaseWallPage() {
                       padding: styleSpec.spotlightPadding,
                       filter: 'drop-shadow(0 25px 35px rgba(0, 0, 0, 0.45))',
                     }
-                  : undefined
+                  : !reviewMode ? { backgroundColor: spotlightColor, color: tileInk, borderColor: engagementConfig.accent_color ?? undefined } : undefined
               }
               className={[
                 'relative flex w-full max-w-4xl flex-col items-center gap-6 text-center',
@@ -666,7 +701,9 @@ export default function ShowcaseWallPage() {
               {styleSpec && <WallOverlayLayer effect={styleAnim.overlayEffect} />}
               {showShowcaseHeader && (
                 <div
-                  style={styleSpec?.spotlightBadgeStyle}
+                  style={engagementConfig.accent_color ? {
+                    backgroundColor: engagementConfig.accent_color, color: foreground(engagementConfig.accent_color),
+                  } : styleSpec?.spotlightBadgeStyle}
                   className="relative z-10 inline-flex items-center gap-2 rounded-full bg-[var(--md-sys-color-primary-container)] px-4 py-1.5 text-xs font-bold uppercase tracking-widest text-[var(--md-sys-color-on-primary-container)]"
                 >
                   <Sparkles className="h-4 w-4" />
@@ -676,6 +713,7 @@ export default function ShowcaseWallPage() {
 
               <motion.div
                 ref={spotlightSignatureRef}
+                style={!reviewMode && !styleSpec ? { backgroundColor: spotlightColor } : undefined}
                 variants={{
                   dismiss: (isLanding: boolean) => isLanding
                     ? { opacity: 0, transition: { duration: 0 } }
@@ -688,8 +726,21 @@ export default function ShowcaseWallPage() {
                 ].filter(Boolean).join(' ')}
               >
                 {session?.submission_type === 'textarea'
-                  ? <ReviewReveal key={activeSpotlight.id} text={activeSpotlight.review_text ?? ''} animation={session.review_animation ?? 'living-typography'} spotlightSeconds={session.spotlight_seconds ?? 5} rating={activeSpotlight.rating} name={showPledgeNames ? activeSpotlight.name : null} organization={activeSpotlight.organization} replayKey={activeSpotlight.id} cardStyle={styleSpec ? { background: styleSpec.cardBackground(activeSpotlight.id), color: styleSpec.nameColor } : undefined} />
-                  : <AnimatedSignature key={activeSpotlight.id} strokeData={activeSpotlight.signature_strokes} animate={true} animationStyle={styleAnim.signatureAnimation} inkColor={styleSpec ? styleSpec.inkColor : mode === 'light' || !floatingSignatures ? '#000000' : '#FFFFFF'} className="mx-auto h-52 w-full sm:h-72" />}
+                  ? <div style={styleSpec ? { ...reviewGrid, background: styleSpec.cardBackground(activeSpotlight.id) } : undefined}>
+                      <ReviewReveal
+                        key={activeSpotlight.id}
+                        text={activeSpotlight.review_text ?? ''}
+                        animation={session.review_animation ?? 'living-typography'}
+                        spotlightSeconds={session.spotlight_seconds ?? 5}
+                        rating={activeSpotlight.rating}
+                        name={showPledgeNames ? activeSpotlight.name : null}
+                        organization={activeSpotlight.organization}
+                        replayKey={activeSpotlight.id}
+                        className={styleSpec ? 'showcase-review-spotlight col-start-2 row-start-2' : undefined}
+                        cardStyle={styleSpec ? { background: 'transparent', color: styleSpec.nameColor } : { backgroundColor: spotlightColor, color: tileInk, borderColor: engagementConfig.accent_color ?? undefined }}
+                      />
+                    </div>
+                  : <AnimatedSignature key={activeSpotlight.id} strokeData={activeSpotlight.signature_strokes} animate={true} animationStyle={styleAnim.signatureAnimation} inkColor={tileInk ?? (styleSpec ? styleSpec.inkColor : mode === 'light' || !floatingSignatures ? '#000000' : '#FFFFFF')} className="mx-auto h-52 w-full sm:h-72" />}
               </motion.div>
 
               {session?.submission_type !== 'textarea' && (spotlightName || activeSpotlight.organization || activeSpotlight.message) && (
@@ -752,7 +803,7 @@ export default function ShowcaseWallPage() {
           }}
         >
           {session?.submission_type === 'textarea'
-            ? <ReviewCard compact text={landing.pledge.review_text ?? ''} rating={landing.pledge.rating} name={showPledgeNames ? landing.pledge.name : null} organization={landing.pledge.organization} className="h-full border-0 bg-transparent p-2 shadow-none text-[clamp(.5rem,1.1vw,1rem)]" />
+            ? <ReviewCard compact fit cardStyle={{ color: 'inherit', background: 'transparent' }} text={landing.pledge.review_text ?? ''} rating={landing.pledge.rating} name={showPledgeNames ? landing.pledge.name : null} organization={landing.pledge.organization} className="h-full border-0 bg-transparent p-2 shadow-none text-[clamp(.5rem,1.1vw,1rem)]" />
             : <AnimatedSignature strokeData={landing.pledge.signature_strokes} inkColor="currentColor" className="block h-full w-full" />}
         </motion.div>
       )}

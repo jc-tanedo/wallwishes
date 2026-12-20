@@ -295,3 +295,12 @@ it('Session Export identifies downloadable output and rejects unknown formats', 
   assert.match(csv!.data.toString(), /Signer 1/);
   assert.equal(await buildSessionExport(session, [], 'invalid', 'light'), null);
 });
+
+it('renders organizer colors on Classic and framed review posters', () => {
+  for (const wall_style of ['classic', 'gala'] as const) {
+    const session = makeSession({ submission_type: 'textarea', engagement_config: { ...DEFAULT_ENGAGEMENT_CONFIG,
+      wall_style, board_color: '#101222', card_color: '#272344', ink_color: '#FDFEFE', accent_color: '#FBA821' } });
+    const poster = generateWallPosterSvg(session, [makePledge(1, { review_text: 'Beautiful!', rating: 5 })], 'light');
+    for (const hex of ['#101222', '#272344', '#FDFEFE', '#FBA821']) assert.ok(poster.includes(hex), hex);
+  }
+});

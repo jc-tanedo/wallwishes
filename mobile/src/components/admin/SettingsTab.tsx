@@ -1,3 +1,4 @@
+import { canFloat } from '@wallwishes/branding';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Archive, ArchiveRestore, Save, Shield, Sparkles, Trash2 } from 'lucide-react-native';
@@ -8,6 +9,7 @@ import {
   type SessionAdmin,
 } from '@wallwishes/types';
 import { M3Button } from '@/components/ui/M3Button';
+import { KioskBrandingFields } from '@/components/ui/BrandingFields';
 import { M3Card } from '@/components/ui/M3Card';
 import { M3Dialog } from '@/components/ui/M3Dialog';
 import {
@@ -150,6 +152,7 @@ export function SettingsTab() {
         </Text>
         <SessionLayoutTimingSection
           floatingSignatures={draft.floating_signatures}
+          floatingDisabled={!canFloat(draft.engagement_config)}
           showShowcaseHeader={draft.show_showcase_header}
           showPledgeNames={draft.show_pledge_names}
           gridColumns={draft.grid_columns}
@@ -176,6 +179,7 @@ export function SettingsTab() {
             Live Event Safety & Kiosk Lock
           </Text>
         </View>
+        <KioskBrandingFields config={draft.kiosk_config} setConfig={bindDirtyField('kiosk_config')} />
         <SessionSafetySection
           kioskConfig={draft.kiosk_config}
           setKioskConfig={bindDirtyField('kiosk_config')}

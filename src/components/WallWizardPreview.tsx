@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Button, ButtonGroup, generateColorScheme } from 'm3-expressive-react';
 import { Clock, Lock, Monitor, PenLine, RotateCcw, ShieldCheck, Smartphone, Sparkles } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
+import { canFloat, classicSurface, kioskColors, kioskPresentation, wallInk } from '@/lib/branding';
 import { DEFAULT_KIOSK_CONFIG, DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
 import { DEFAULT_REVIEW_ANIMATION, DEFAULT_REVIEW_PROMPT, DEFAULT_REVIEW_TITLE, MAX_REVIEW_LENGTH, REVIEW_ANIMATION_OPTIONS, resolveSubmissionDefaults } from '@/lib/review';
 import { ReviewCard, ReviewReveal } from '@/components/ReviewReveal';
@@ -63,7 +64,7 @@ export function WallWizardPreview({
   const reduceMotion = useReducedMotion();
   const [replayKey, setReplayKey] = useState(0);
 
-  const scheme = useMemo(
+  const baseScheme = useMemo(
     () =>
       generateColorScheme({
         seedColor: draft.seed_color,
@@ -75,7 +76,15 @@ export function WallWizardPreview({
 
   const wallStyle = draft.engagement_config.wall_style ?? 'classic';
   const styleOption = getWallStyleOption(wallStyle);
-  const styleSpec = getWallStyle(wallStyle);
+  const colors = draft.engagement_config;
+  const floating = draft.floating_signatures && canFloat(colors);
+  const ink = wallInk(colors, floating);
+  const surface = classicSurface(colors, floating);
+  const styleSpec = getWallStyle(wallStyle, colors);
+  const kiosk = draft.kiosk_config;
+  const { rating, panel } = kioskPresentation(kiosk);
+  const logo = kiosk.logo_data_url || draft.logo_data_url;
+  const kioskBackground = kiosk.background_data_url ? `url("${kiosk.background_data_url}") center / cover` : undefined;
   const styleAnim = getWallStyleAnimation(wallStyle, Boolean(reduceMotion));
   const isThemed = Boolean(styleSpec);
   const isReview = draft.submission_type === 'textarea';
@@ -91,6 +100,7 @@ export function WallWizardPreview({
     previewMode,
     draft.kiosk_config.attract_enabled
   );
+  const scheme = effectivePreviewMode === 'wall' ? baseScheme : { ...baseScheme, ...kioskColors(kiosk) };
   const showNameOnWall = draft.show_pledge_names && draft.fields_config.name.enabled;
   const submissionDefaults = resolveSubmissionDefaults(draft.submission_type);
   const attractHeadline =
@@ -120,7 +130,7 @@ export function WallWizardPreview({
     draft.default_theme === 'dark' ? scheme['on-primary-container'] : scheme['on-primary'];
 
   return (
-    <div className="flex flex-col gap-3 rounded-[24px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4 shadow-xs">
+    <div style={{ '--color-amber-500': colors.accent_color } as React.CSSProperties} className="flex flex-col gap-3 rounded-[24px] border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] p-4 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
@@ -180,7 +190,7 @@ export function WallWizardPreview({
         <>
         <div
           style={{
-            background: styleSpec ? styleSpec.boardBackground : scheme['surface'],
+            background: styleSpec?.boardBackground ?? colors.board_color ?? scheme['surface'],
             color: styleSpec ? styleSpec.boardTextColor : scheme['on-surface'],
             borderColor: scheme['outline-variant'],
           }}
@@ -191,7 +201,7 @@ export function WallWizardPreview({
               style={{
                 background: `linear-gradient(95deg, ${headerBg}, ${headerBgEnd})`,
                 color: headerText,
-                borderBottom: `2px solid ${scheme['tertiary']}`,
+                borderBottom: `2px solid ${colors.accent_color ?? scheme['tertiary']}`,
               }}
               className="flex shrink-0 items-center justify-between gap-2 px-3 py-2"
             >
@@ -220,7 +230,7 @@ export function WallWizardPreview({
                 }}
                 className="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold"
               >
-                4 Pledges
+                {isReview ? '4 Reviews' : '4 Pledges'}
               </span>
             </div>
           )}
@@ -284,21 +294,17 @@ export function WallWizardPreview({
                     style={{
                       background: cardStyle
                         ? cardStyle.background
-                        : !draft.floating_signatures
-                          ? scheme['surface-container-lowest']
-                          : undefined,
+                        : !floating ? surface ?? scheme['surface-container-lowest'] : undefined,
                       borderColor:
-                        !isThemed && !draft.floating_signatures
-                          ? sample.isNewest
-                            ? scheme['primary']
-                            : scheme['outline-variant']
+                        !isThemed && !floating
+                          ? colors.accent_color ?? (sample.isNewest ? scheme['primary'] : scheme['outline-variant'])
                           : undefined,
                       transformOrigin: styleAnim.transformOrigin,
                       filter: cardStyle?.filter,
                     }}
                     className={[
                       'relative flex min-h-0 flex-col justify-between overflow-hidden',
-                      !isThemed && !draft.floating_signatures && 'rounded-xl border shadow-2xs',
+                      !isThemed && !floating && 'rounded-xl border shadow-2xs',
                       isThemed
                         ? needsTopInset
                           ? 'px-2 pt-3.5 pb-1.5'
@@ -327,10 +333,10 @@ export function WallWizardPreview({
                       </div>
                     )}
 
-                    <div className={[
+                    <div style={{ backgroundColor: !isThemed && !floating ? surface : undefined }} className={[
                       'min-h-0 flex-1 overflow-hidden',
                       isReview && hangingTag ? 'grid grid-rows-[0.35fr_1fr]' : 'flex items-center justify-center',
-                      !isThemed && !draft.floating_signatures && 'rounded-lg bg-white p-1',
+                      !isThemed && !floating && 'rounded-lg bg-white p-1',
                     ].filter(Boolean).join(' ')}>
                       {isReview
                         ? <ReviewCard
@@ -341,11 +347,11 @@ export function WallWizardPreview({
                             compact
                             cardStyle={{
                               background: 'transparent',
-                              color: cardStyle?.nameColor ?? (draft.floating_signatures ? scheme['on-surface'] : '#111827'),
+                              color: ink ?? cardStyle?.nameColor ?? (floating ? scheme['on-surface'] : '#111827'),
                             }}
                             className={`h-full border-0 shadow-none ${hangingTag ? 'row-start-2' : ''} ${wallStyle === 'guestbook' ? '[&_footer]:pr-[12%]' : ''}`}
                           />
-                        : <svg viewBox="0 0 60 24" className="h-5 w-full" fill="none" aria-hidden="true"><path d={sample.path} stroke={cardStyle ? cardStyle.inkColor : draft.floating_signatures ? scheme['on-surface'] : '#111827'} strokeWidth="2.3" strokeLinecap="round" /></svg>}
+                        : <svg viewBox="0 0 60 24" className="h-5 w-full" fill="none" aria-hidden="true"><path d={sample.path} stroke={ink ?? (cardStyle ? cardStyle.inkColor : floating ? scheme['on-surface'] : '#111827')} strokeWidth="2.3" strokeLinecap="round" /></svg>}
                     </div>
 
                     {draft.submission_type !== 'textarea' && (showNameOnWall || draft.fields_config.organization.enabled) && (
@@ -353,7 +359,7 @@ export function WallWizardPreview({
                         {showNameOnWall && (
                           <div
                             style={{
-                              color: cardStyle ? cardStyle.nameColor : scheme['on-surface'],
+                              color: ink ?? cardStyle?.nameColor ?? scheme['on-surface'],
                             }}
                             className="truncate font-brand text-[9px] font-bold uppercase tracking-wide"
                           >
@@ -363,9 +369,7 @@ export function WallWizardPreview({
                         {draft.fields_config.organization.enabled && (
                           <div
                             style={{
-                              color: cardStyle
-                                ? cardStyle.subTextColor
-                                : scheme['on-surface-variant'],
+                              color: ink ?? cardStyle?.subTextColor ?? scheme['on-surface-variant'],
                             }}
                             className="truncate text-[8px]"
                           >
@@ -415,7 +419,7 @@ export function WallWizardPreview({
                 background: spotlightPresentation.background,
                 color: spotlightPresentation.nameColor,
                 padding: hangingTag ? '5rem 11% 2rem' : 'max(2rem, 8cqi) 11%',
-              } : undefined}
+              } : { backgroundColor: surface, color: ink }}
               className={`max-h-none overflow-visible ${wallStyle === 'guestbook' ? '[&_footer]:pr-[12%]' : ''}`}
             />
           </section>
@@ -427,11 +431,12 @@ export function WallWizardPreview({
           onClick={() => onPreviewModeChange('kiosk')}
           aria-label="Preview idle attract screen. Click to switch back to guest kiosk form."
           style={{
+            background: kioskBackground,
             backgroundColor: scheme['surface'],
             color: scheme['on-surface'],
             borderColor: scheme['outline-variant'],
           }}
-          className="relative flex aspect-[16/11] w-full cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border p-4 text-center shadow-sm transition-opacity hover:opacity-95"
+          className="relative flex min-h-56 w-full cursor-pointer flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border p-4 text-center shadow-sm transition-opacity hover:opacity-95"
         >
           <span
             style={{
@@ -444,18 +449,18 @@ export function WallWizardPreview({
             After {draft.kiosk_config.attract_idle_seconds}s idle
           </span>
 
-          {draft.logo_data_url && (
+          {logo && (
             <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-1 shadow-xs ring-1 ring-black/10">
-              <img src={draft.logo_data_url} alt="" className="h-full w-full object-contain" />
+              <img src={logo} alt="" className="h-full w-full object-contain" />
             </div>
           )}
 
-          <div className="max-w-[90%] space-y-1">
+          <div style={{ backgroundColor: panel ? scheme['surface-container-low'] : undefined }} className="max-w-[90%] space-y-1 rounded-xl p-1">
             <div
-              style={{ color: scheme['primary'] }}
+              style={{ color: kiosk.surface_color || kiosk.text_color ? scheme['on-surface'] : scheme['primary'] }}
               className="truncate text-[9px] font-bold uppercase tracking-widest"
             >
-              {displayTitle}
+              {kiosk.heading?.trim() || displayTitle}
             </div>
             <div className="line-clamp-2 font-brand text-sm font-extrabold leading-tight">
               {attractHeadline}
@@ -469,7 +474,7 @@ export function WallWizardPreview({
               </p>
             )}
             <p className="mx-auto line-clamp-1 max-w-[90%] font-brand text-[10px] italic opacity-85">
-              “{displayPrompt}”
+              “{kiosk.welcome_text?.trim() || displayPrompt}”
             </p>
           </div>
 
@@ -487,25 +492,26 @@ export function WallWizardPreview({
       ) : (
         <div
           style={{
+            background: kioskBackground,
             backgroundColor: scheme['surface'],
             color: scheme['on-surface'],
             borderColor: scheme['outline-variant'],
           }}
-          className="flex aspect-[16/11] w-full flex-col justify-between overflow-hidden rounded-2xl border p-3 shadow-sm"
+          className="flex min-h-56 w-full flex-col justify-between overflow-hidden rounded-2xl border p-3 shadow-sm"
         >
-          <div className="flex items-start gap-2.5">
-            {draft.logo_data_url && (
+          <div style={{ backgroundColor: kiosk.surface_color || (kioskBackground ? scheme['surface-container-low'] : undefined) }} className="flex items-start gap-2.5 rounded-lg p-1">
+            {logo && (
               <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white p-1 shadow-2xs">
-                <img src={draft.logo_data_url} alt="" className="h-full w-full object-contain" />
+                <img src={logo} alt="" className="h-full w-full object-contain" />
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <div className="truncate font-brand text-xs font-extrabold">{displayTitle}</div>
+              <div className="truncate font-brand text-xs font-extrabold">{kiosk.heading?.trim() || displayTitle}</div>
               <p
                 style={{ color: scheme['on-surface-variant'] }}
                 className="line-clamp-2 text-[10px] leading-snug"
               >
-                {displayPrompt}
+                {kiosk.welcome_text?.trim() || displayPrompt}
               </p>
             </div>
           </div>
@@ -541,9 +547,10 @@ export function WallWizardPreview({
             </div>
           )}
 
-          <div className="flex flex-1 flex-col justify-center rounded-xl border border-black/10 bg-white px-4 py-2 shadow-inner">
+          <div style={isReview && kiosk.surface_color ? { backgroundColor: kiosk.surface_color, color: scheme['on-surface'] } : undefined}
+            className="flex flex-1 flex-col justify-center rounded-xl border border-black/10 bg-white px-4 py-2 text-slate-800 shadow-inner">
             {draft.submission_type === 'textarea' ? (
-              <><div className="mb-1 text-[9px] font-medium text-slate-700">Your review</div><textarea readOnly aria-label="Preview review input" value={sampleReviewInput} maxLength={MAX_REVIEW_LENGTH} rows={2} className="w-full resize-none rounded-md border border-slate-200 bg-white p-2 text-[10px] leading-relaxed text-slate-800" /><div className="mt-1 flex items-center justify-between text-[8px] text-slate-500"><span>Optional rating: ★★★★☆</span><span>{sampleReviewInput.length}/{MAX_REVIEW_LENGTH}</span></div>{draft.fields_config.message.enabled && <div className="mt-2"><label className="mb-1 block text-[9px] font-medium text-slate-700">{draft.fields_config.message.label || 'Extra note'}</label><textarea readOnly aria-label={`Preview ${draft.fields_config.message.label || 'extra note'} input`} value="The team made us feel welcome." rows={1} className="w-full resize-none rounded-md border border-slate-200 bg-white p-2 text-[9px] text-slate-800" /></div>}</>
+              <><div className="mb-1 text-[9px] font-medium">Your review</div><textarea readOnly aria-label="Preview review input" value={sampleReviewInput} maxLength={MAX_REVIEW_LENGTH} rows={2} className="w-full resize-none rounded-md border border-slate-200 bg-transparent p-2 text-[10px] leading-relaxed text-inherit" /><div className="mt-1 flex items-center justify-between text-[8px] opacity-80"><span>Optional rating: <span style={{ color: rating }}>★★★★☆</span></span><span>{sampleReviewInput.length}/{MAX_REVIEW_LENGTH}</span></div>{draft.fields_config.message.enabled && <div className="mt-2"><label className="mb-1 block text-[9px] font-medium text-slate-700">{draft.fields_config.message.label || 'Extra note'}</label><textarea readOnly aria-label={`Preview ${draft.fields_config.message.label || 'extra note'} input`} value="The team made us feel welcome." rows={1} className="w-full resize-none rounded-md border border-slate-200 bg-white p-2 text-[9px] text-slate-800" /></div>}</>
             ) : <><svg viewBox="0 0 180 42" className="mx-auto h-9 w-full max-w-[180px]" fill="none" aria-hidden="true"><path d="M 14 29 Q 36 8 64 25 T 118 19 T 166 22" stroke="#111827" strokeWidth="3" strokeLinecap="round" /></svg><div className="text-center text-[9px] text-slate-400">Sign here with finger or stylus</div></>}
           </div>
 
@@ -605,9 +612,9 @@ export function WallWizardPreview({
                 backgroundColor: scheme['primary'],
                 color: scheme['on-primary'],
               }}
-              className="shrink-0 rounded-full px-3 py-1 font-brand text-[10px] font-bold"
+              className="max-w-full break-words rounded-full px-3 py-1 font-brand text-[10px] font-bold"
             >
-              {draft.submission_type === 'textarea' ? 'Submit Review' : 'Sign & Join'}
+              {kiosk.submit_label?.trim() || (isReview ? 'Submit Review' : 'Submit Pledge')}
             </span>
           </div>
         </div>

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
+import { canFloat, classicSurface, foreground, wallInk } from './branding';
 import { generateColorScheme } from 'm3-expressive-react';
 import { PDFDocument } from 'pdf-lib';
 import QRCode from 'qrcode';
@@ -340,7 +341,10 @@ export function generateWallPosterSvg(
   visiblePledges = visiblePledges.filter(isVisiblePledge);
   const { cols, rows, perPage, totalPages } = computeWallGridGeometry(visiblePledges.length, session, options);
   const collage = session.engagement_config.wall_layout === 'collage';
-  const styleSpec = getWallStyle(session.engagement_config.wall_style);
+  const colors = session.engagement_config;
+  const styleSpec = getWallStyle(colors.wall_style, colors);
+  const floating = session.floating_signatures && canFloat(colors);
+  const surface = classicSurface(colors, floating);
   const totalRows = collage ? rows * totalPages : Math.max(rows, Math.ceil(visiblePledges.length / cols));
   const padX = 56;
   const padY = 44;
@@ -351,17 +355,18 @@ export function generateWallPosterSvg(
   const footerHeight = 48;
   const height = headerHeight + padY * 2 + totalRows * cellHeight + Math.max(0, totalRows - 1) * gapY + footerHeight;
 
-  const bgSurface = theme === 'dark' ? scheme['surface'] : scheme['surface-container-lowest'];
-  const cardBg = theme === 'dark' ? scheme['surface-container'] : scheme['surface-container-low'];
+  const bgSurface = colors.board_color ?? (theme === 'dark' ? scheme['surface'] : scheme['surface-container-lowest']);
+  const cardBg = surface ?? (theme === 'dark' ? scheme['surface-container'] : scheme['surface-container-low']);
   const headerBg = theme === 'dark' ? scheme['primary-container'] : scheme['primary'];
   const headerBgEnd = theme === 'dark' ? scheme['secondary-container'] : scheme['secondary'];
   const headerText = theme === 'dark' ? scheme['on-primary-container'] : scheme['on-primary'];
-  const inkColor = scheme['on-surface'];
+  const inkColor = wallInk(colors, !styleSpec && floating) ?? scheme['on-surface'];
   const nameColor = inkColor;
-  const subTextColor = scheme['on-surface-variant'];
-  const footerColor = styleSpec ? styleSpec.footerColor : scheme['on-surface-variant'];
-  const emptyTextColor = styleSpec ? styleSpec.boardSubTextColor : scheme['on-surface-variant'];
-  const borderColor = scheme['outline-variant'];
+  const subTextColor = wallInk(colors, !styleSpec && floating) ?? scheme['on-surface-variant'];
+  const boardText = colors.board_color ? foreground(colors.board_color) : undefined;
+  const footerColor = boardText ?? styleSpec?.footerColor ?? scheme['on-surface-variant'];
+  const emptyTextColor = boardText ?? styleSpec?.boardSubTextColor ?? scheme['on-surface-variant'];
+  const borderColor = colors.accent_color ?? scheme['outline-variant'];
   const accentColor = theme === 'dark' ? scheme['primary'] : scheme['primary-container'];
   const accentText = theme === 'dark' ? scheme['on-primary'] : scheme['on-primary-container'];
 
@@ -409,7 +414,7 @@ export function generateWallPosterSvg(
   if (showHeader) {
     parts.push(
       `  <rect x="0" y="0" width="${width}" height="${headerHeight}" fill="url(#headerGrad)" />`,
-      `  <rect x="0" y="${headerHeight - 4}" width="${width}" height="4" fill="${scheme['tertiary']}" />`
+      `  <rect x="0" y="${headerHeight - 4}" width="${width}" height="4" fill="${colors.accent_color ?? scheme['tertiary']}" />`
     );
 
     let titleX = 64;
@@ -453,7 +458,8 @@ export function generateWallPosterSvg(
     if (collage) {
       for (let start = 0; start < cells.length; start += perPage) {
         const page = cells.slice(start, start + perPage);
-        const placements = computeCollagePlacements(page.map(({ pledge }) => pledge.id), cols, rows);
+        const boardAspect = (width - 2 * padX) / (rows * cellHeight + (rows - 1) * gapY);
+        const placements = computeCollagePlacements(page.map(({ pledge }) => pledge.id), cols, rows, boardAspect);
         page.forEach((cell, index) => { cell.placement = placements[index]; });
       }
       cells.sort((left, right) => (left.placement?.zIndex ?? 0) - (right.placement?.zIndex ?? 0));
@@ -500,24 +506,24 @@ export function generateWallPosterSvg(
         sigBoxW = cardWidth - styleSpec.poster.insetX * 2;
         sigBoxH = hasLabel ? styleSpec.poster.sigHeightWithLabel : styleSpec.poster.sigHeightNoLabel;
 
-      } else if (!session.floating_signatures) {
+      } else if (!floating) {
         const insetH = hasLabel ? 156 : cellHeight - 28;
         parts.push(
           `  <rect x="${cellX.toFixed(1)}" y="${cellY.toFixed(1)}" width="${cellWidth.toFixed(1)}" height="${cellHeight}" rx="20" fill="${cardBg}" stroke="${borderColor}" stroke-width="1.5" />`,
-          `  <rect x="${(cellX + 16).toFixed(1)}" y="${(cellY + 14).toFixed(1)}" width="${(cellWidth - 32).toFixed(1)}" height="${insetH}" rx="14" fill="#FFFFFF" stroke="${borderColor}" stroke-opacity="0.35" stroke-width="1" />`
+          `  <rect x="${(cellX + 16).toFixed(1)}" y="${(cellY + 14).toFixed(1)}" width="${(cellWidth - 32).toFixed(1)}" height="${insetH}" rx="14" fill="${surface ?? '#FFFFFF'}" stroke="${borderColor}" stroke-opacity="0.35" stroke-width="1" />`
         );
         sigBoxX = cellX + 24;
         sigBoxY = cellY + 20;
         sigBoxW = cellWidth - 48;
         sigBoxH = insetH - 12;
-        sigInk = '#111827';
+        sigInk = wallInk(colors) ?? '#111827';
       }
 
       parts.push(session.submission_type === 'textarea'
-        ? buildReviewSvg(pledge.review_text ?? '', pledge.rating, { x: sigBoxX, y: sigBoxY, width: sigBoxW, height: sigBoxH, inkColor: sigInk, compact: true })
+        ? buildReviewSvg(pledge.review_text ?? '', pledge.rating, { x: sigBoxX, y: sigBoxY, width: sigBoxW, height: sigBoxH, inkColor: sigInk, accentColor: colors.accent_color, compact: true })
         : fitSignatureSvg(pledge.signature_strokes, { x: sigBoxX, y: sigBoxY, width: sigBoxW, height: sigBoxH }, sigInk));
 
-      if (!styleSpec && !session.floating_signatures && hasLabel) {
+      if (!styleSpec && !floating && hasLabel) {
         const lineY = cellY + 184;
         parts.push(
           `  <line x1="${(cellX + 36).toFixed(1)}" y1="${lineY}" x2="${(cellX + cellWidth - 36).toFixed(1)}" y2="${lineY}" stroke="${borderColor}" stroke-width="1" stroke-opacity="0.6" />`

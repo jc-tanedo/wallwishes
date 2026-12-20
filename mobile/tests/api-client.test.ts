@@ -193,3 +193,32 @@ test('review imports check server support before sending either parsed or raw ba
   await client.importSessionBackup({ ...backup, version: 2 });
   assert.deepEqual(posts, [{ ...backup, version: 2 }]);
 });
+
+test('branding is never silently discarded on create, settings save or backup import', async () => {
+  let branding = false;
+  const writes: string[] = [];
+  const client = createInstanceApiClient('https://example.test/ww', {
+    fetchImpl: async (url, init) => {
+      if (String(url).endsWith('/api/health')) {
+        return Response.json({ capabilities: { reviewWalls: true, branding } });
+      }
+      writes.push(init?.method ?? 'GET');
+      return Response.json({ session: { id: 'cinema' } });
+    },
+  });
+  const organizer = client.organizer('cinema');
+  const session = { title: 'Preview', engagement_config: { card_color: '#334455' } };
+  const backup = JSON.stringify({ format: 'wallwishes-session', version: 1, session, pledges: [] });
+  const kiosk = { kiosk_config: { heading: 'Foyer' } };
+  await assert.rejects(client.createSession(session), /upgrade.*server.*branding/i);
+  await assert.rejects(organizer.updateSession(kiosk), /upgrade.*server.*branding/i);
+  await assert.rejects(client.importSessionBackup(backup), /upgrade.*server.*branding/i);
+  assert.deepEqual(writes, []);
+  await organizer.updateSession({ kiosk_config: { attract_enabled: true } });
+  await client.createSession({ engagement_config: { card_color: null } });
+  branding = true;
+  await client.createSession({ ...session, submission_type: 'textarea' });
+  await organizer.updateSession(kiosk);
+  await client.importSessionBackup(backup);
+  assert.deepEqual(writes, ['PATCH', 'POST', 'POST', 'PATCH', 'POST']);
+});

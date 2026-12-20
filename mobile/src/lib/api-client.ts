@@ -1,4 +1,5 @@
-import { REVIEW_UPGRADE_MESSAGE, supportsReviewWalls } from '@wallwishes/review';
+import { kioskBrandingSchema, wallColorsSchema } from '@wallwishes/branding';
+import { REVIEW_UPGRADE_MESSAGE } from '@wallwishes/review';
 import { createOrganizerClient } from '@wallwishes/organizer-client';
 import type { SessionAdmin, SessionBackup, SessionSummary } from '@wallwishes/types';
 import { normalizeServerBaseUrl } from '@wallwishes/url';
@@ -61,9 +62,20 @@ export function createInstanceApiClient(rawBaseUrl: string, auth?: InstanceApiAu
     return `${baseUrl}${cleanPath}`;
   }
 
-  async function requireReviewSupport(message: string) {
+  async function checkSessionSupport(input: Record<string, unknown>, reviewMessage = REVIEW_UPGRADE_MESSAGE) {
+    const review = input.submission_type === 'textarea';
+    const branded = [wallColorsSchema.safeParse(input.engagement_config).data,
+      kioskBrandingSchema.safeParse(input.kiosk_config).data]
+      .some(config => config && Object.values(config).some(Boolean));
+    if (!review && !branded) return;
+
     const health = await transport('/api/health', { method: 'GET', cache: 'no-store' }, { includeBearer: false });
-    if (!await supportsReviewWalls(health)) throw new Error(message);
+    if (!health.ok) throw new Error('Could not check server support for wall settings.');
+    const { capabilities } = await health.json();
+    if (review && capabilities?.reviewWalls !== true) throw new Error(reviewMessage);
+    if (branded && capabilities?.branding !== true) {
+      throw new Error('Upgrade the server to save custom wall and kiosk branding. No changes were made.');
+    }
   }
 
   async function resolveBearerToken(): Promise<string | null> {
@@ -152,7 +164,7 @@ export function createInstanceApiClient(rawBaseUrl: string, auth?: InstanceApiAu
     },
 
     async createSession(input: Record<string, unknown>) {
-      if (input.submission_type === 'textarea') await requireReviewSupport(REVIEW_UPGRADE_MESSAGE);
+      await checkSessionSupport(input);
       return requestJson<{ session: SessionAdmin; adminToken: string }>(
         '/api/sessions',
         {
@@ -199,9 +211,7 @@ export function createInstanceApiClient(rawBaseUrl: string, auth?: InstanceApiAu
 
     async importSessionBackup(backup: SessionBackup | string) {
       const data: SessionBackup = typeof backup === 'string' ? JSON.parse(backup) : backup;
-      if (data.session?.submission_type === 'textarea') {
-        await requireReviewSupport('Upgrade the server to restore review walls. No wall was created.');
-      }
+      await checkSessionSupport(data.session ?? {}, 'Upgrade the server to restore review walls. No wall was created.');
       return requestJson<{ session: SessionAdmin; adminToken: string }>(
         '/api/dashboard/sessions',
         {
@@ -220,6 +230,10 @@ export function createInstanceApiClient(rawBaseUrl: string, auth?: InstanceApiAu
 
       return {
         ...client,
+        async updateSession(patch: Record<string, unknown>) {
+          await checkSessionSupport(patch);
+          return client.updateSession(patch);
+        },
         accessCard(cardBaseUrl: string = baseUrl): Promise<{ blob: Blob; filename: string }> {
           return client.accessCard(cardBaseUrl);
         },

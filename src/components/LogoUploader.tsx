@@ -5,6 +5,7 @@ import { Button, useSnackbar } from 'm3-expressive-react';
 import { ImagePlus, Trash2 } from 'lucide-react';
 
 export interface LogoUploaderProps {
+  kiosk?: boolean;
   kind?: 'logo' | 'background';
   value: string | null;
   onChange: (dataUrl: string | null) => void;
@@ -13,7 +14,7 @@ export interface LogoUploaderProps {
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
 const MAX_BYTES = 1_800_000;
 
-export function LogoUploader({ value, onChange, kind = 'logo' }: LogoUploaderProps) {
+export function LogoUploader({ value, onChange, kiosk, kind = 'logo' }: LogoUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const { show } = useSnackbar();
   const isLogo = kind === 'logo';
@@ -66,11 +67,11 @@ export function LogoUploader({ value, onChange, kind = 'logo' }: LogoUploaderPro
 
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
-          {isLogo ? 'Event Logo (Optional)' : 'Background image'}
+          {kiosk ? `Kiosk ${label}` : isLogo ? 'Event Logo (Optional)' : 'Background image'}
         </span>
         <span className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
           PNG, JPEG, or WebP up to 1.8 MB
-          {isLogo && ' — shown on Kiosk, Big Screen & exported posters'}
+          {!kiosk && isLogo && ' — shown on Kiosk, Big Screen & exported posters'}
         </span>
       </div>
 

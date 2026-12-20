@@ -6,6 +6,7 @@ import { ChevronRight, Sparkles } from 'lucide-react';
 import { FIELDS_CONFIG_KEYS, getWallStyleOption, type EngagementConfig, type FieldsConfig, type KioskConfig } from '@/lib/types';
 import { DEFAULT_PLEDGE_STATEMENT } from '@/lib/session-config';
 import { DEFAULT_REVIEW_PROMPT, DEFAULT_REVIEW_TITLE, type SubmissionType } from '@/lib/review';
+import { WallColorFields } from './BrandingFields';
 import { WallStyleGalleryDialog, WallStyleThumbnail } from '@/components/WallStyleGalleryDialog';
 
 export function SessionSafetyFields({ kioskConfig, setKioskConfig, requireModeration, setRequireModeration, customAttractText = false }: {
@@ -191,6 +192,7 @@ export function WallStyleSelector({ engagementConfig, setEngagementConfig, size 
         </span>
       </button>
 
+      <WallColorFields config={engagementConfig} setConfig={setEngagementConfig} />
       <WallStyleGalleryDialog
         open={open}
         value={current}

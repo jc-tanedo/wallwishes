@@ -1,5 +1,6 @@
 'use client';
 
+import { canFloat } from '@/lib/branding';
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import {
   Button,
@@ -16,6 +17,7 @@ import { ArrowLeft, ArrowRight, Check, Shield } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useAppTheme } from '@/components/AppThemeProvider';
 import { DisclosureSection } from '@/components/DisclosureSection';
+import { KioskBrandingFields } from '@/components/BrandingFields';
 import { LogoUploader } from '@/components/LogoUploader';
 import { SeedColorPicker } from '@/components/SeedColorPicker';
 import {
@@ -556,8 +558,8 @@ export function WallCreationWizard({
                       <label className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-lowest)] px-3.5 py-3 text-xs font-semibold">
                         <span>{submissionType === 'textarea' ? 'Floating reviews' : 'Floating ink'}{isThemedStyle ? ' (Classic)' : ''}</span>
                         <Switch
-                          disabled={isThemedStyle}
-                          selected={!isThemedStyle && floatingSignatures}
+                          disabled={!canFloat(engagementConfig)}
+                          selected={canFloat(engagementConfig) && floatingSignatures}
                           onChange={(_ev, value) => setFloatingSignatures(value)}
                         />
                       </label>
@@ -594,6 +596,7 @@ export function WallCreationWizard({
                       </p>
                     </div>
 
+                    <KioskBrandingFields config={kioskConfig} setConfig={setKioskConfig} />
                     <SessionEngagementFields
                       engagementConfig={engagementConfig}
                       setEngagementConfig={setEngagementConfig}
