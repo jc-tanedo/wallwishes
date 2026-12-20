@@ -31,3 +31,18 @@ test('organizers download reviews through the artwork route', async () => {
   });
   assert.equal((await client.artwork('entry')).filename, 'review-entry.svg');
 });
+
+test('permanent deletion requires the displayed session ID before sending a request', async () => {
+  const calls: string[] = [];
+  const client = createOrganizerClient('townhall', 'organizer-key', async (path, init) => {
+    calls.push(`${init?.method} ${path}`);
+    assert.equal(new Headers(init?.headers).get('x-wallwishes-confirm-session'), 'townhall');
+    return Response.json({ deleted: true });
+  });
+  for (const typed of ['', ' ', 'town', 'townhall1', 'elsewhere']) {
+    await assert.rejects(client.deleteSession(typed), /session ID/i);
+  }
+  assert.deepEqual(calls, []);
+  await client.deleteSession(' TOWNHALL ');
+  assert.deepEqual(calls, ['DELETE /api/sessions/townhall']);
+});

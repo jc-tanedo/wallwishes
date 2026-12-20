@@ -37,7 +37,7 @@ import { AdminSettingsTab } from '@/components/admin/AdminSettingsTab';
 import { SessionSharePanel } from '@/components/SessionSharePanel';
 import { downloadAttachment } from '@/lib/download-attachment';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { createOrganizerClient, OrganizerRequestError } from '@/lib/organizer-client';
+import { confirmsSessionDeletion, createOrganizerClient, OrganizerRequestError } from '@/lib/organizer-client';
 import { findOrganizerKey, forgetOrganizerSession, rememberOrganizerKey } from '@/lib/organizer-credentials';
 import {
   countSessionPledges,
@@ -72,7 +72,11 @@ function AdminDashboardInner() {
 
   const [activeTab, setActiveTab] = useState<AdminTab>('pledges');
   const [deleteTarget, setDeleteTarget] = useState<PledgeRecord | null>(null);
-  const [deleteSessionOpen, setDeleteSessionOpen] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState<string | null>(null);
+  const [deletingSession, setDeletingSession] = useState(false);
+  const setDeleteSessionOpen = (open: boolean) => setDeleteConfirmation(open ? '' : null);
+  const canDelete = session?.id === sessionId && confirmsSessionDeletion(sessionId, deleteConfirmation)
+    && !deletingSession;
 
   // Export state
   const [downloadingFormat, setDownloadingFormat] = useState<string | null>(null);
@@ -266,13 +270,18 @@ function AdminDashboardInner() {
   };
 
   const handleDeleteSession = async () => {
-    setDeleteSessionOpen(false);
+    if (!canDelete || !deleteConfirmation) return;
+    setDeletingSession(true);
     try {
-      await organizer.deleteSession();
+      await organizer.deleteSession(deleteConfirmation);
+      setDeleteSessionOpen(false);
       forgetOrganizerSession(sessionId);
       router.push('/');
     } catch (error) {
+      setDeleteConfirmation('');
       void show(error instanceof OrganizerRequestError ? error.message : 'Network error deleting session');
+    } finally {
+      setDeletingSession(false);
     }
   };
 
@@ -501,24 +510,37 @@ function AdminDashboardInner() {
 
       {/* Delete Entire Session Confirmation Dialog */}
       <Dialog
-        open={deleteSessionOpen}
-        onClose={() => setDeleteSessionOpen(false)}
+        open={deleteConfirmation !== null}
+        onClose={() => { if (!deletingSession) setDeleteSessionOpen(false); }}
         title="Delete Entire Session?"
         actions={
           <>
-            <Button type="button" variant="text" onClick={() => setDeleteSessionOpen(false)}>
+            <Button type="button" variant="text" disabled={deletingSession} onClick={() => setDeleteSessionOpen(false)}>
               Cancel
             </Button>
-            <Button type="button" variant="filled" onClick={handleDeleteSession}>
-              Delete Session
+            <Button type="button" variant="filled" disabled={!canDelete} onClick={handleDeleteSession}>
+              {deletingSession ? 'Deleting…' : 'Delete Session'}
             </Button>
           </>
         }
       >
-        <p className="text-sm">
+        <p className="break-words text-sm">
           This permanently deletes <strong>{session.title}</strong> and all {pledges.length}{' '}
           recorded {session.submission_type === 'textarea' ? 'reviews' : 'pledges'}. Export a ZIP or Excel backup first if you want to keep the records.
         </p>
+        <p className="my-4 text-sm">
+          Type <strong className="select-all font-mono">{session.id}</strong> to confirm. This cannot be undone.
+        </p>
+        <TextField
+          label="Session ID"
+          variant="outlined"
+          value={deleteConfirmation ?? ''}
+          onChange={event => setDeleteConfirmation(event.target.value)}
+          disabled={deletingSession}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
       </Dialog>
     </div>
   );

@@ -2,6 +2,12 @@ import type { PledgeRecord, SessionAdmin } from './types';
 import { REVIEW_CLIENT_HEADER } from './review';
 import { withBasePath } from './url';
 
+export const CONFIRM_SESSION_HEADER = 'x-wallwishes-confirm-session';
+
+export function confirmsSessionDeletion(sessionId: string, input: string | null) {
+  return Boolean(sessionId) && input?.trim().toLowerCase() === sessionId.toLowerCase();
+}
+
 export class OrganizerRequestError extends Error {
   readonly status: number;
 
@@ -25,8 +31,8 @@ export function createOrganizerClient(
   const path = `/api/sessions/${encodeURIComponent(sessionId)}`;
   const pledgePath = (id: string) => `/pledges/${encodeURIComponent(id)}`;
 
-  async function request(tail: string, method = 'GET', body?: object) {
-    const headers = new Headers({ [REVIEW_CLIENT_HEADER]: '1' });
+  async function request(tail: string, method = 'GET', body?: object, extraHeaders?: Record<string, string>) {
+    const headers = new Headers({ [REVIEW_CLIENT_HEADER]: '1', ...extraHeaders });
     if (key) headers.set('x-admin-token', key);
     if (body) headers.set('Content-Type', 'application/json');
     const response = await transport(path + tail, { method, headers, body: body && JSON.stringify(body) });
@@ -60,7 +66,10 @@ export function createOrganizerClient(
       json<{ pledge: PledgeRecord }>(pledgePath(id), 'PATCH', patch),
     spotlight: (id: string) => request(pledgePath(id) + '/spotlight', 'POST'),
     deletePledge: (id: string) => request(pledgePath(id), 'DELETE'),
-    deleteSession: () => request('', 'DELETE'),
+    async deleteSession(confirmation: string) {
+      if (!confirmsSessionDeletion(sessionId, confirmation)) throw new Error('Enter the displayed Session ID to delete this event.');
+      return request('', 'DELETE', undefined, { [CONFIRM_SESSION_HEADER]: sessionId });
+    },
     export: (format: string, extra?: Record<string, string>) =>
       attachment(`/export?${new URLSearchParams({ format, ...extra })}`, `wallwishes-${sessionId}-${format}`),
     accessCard: (baseUrl?: string) =>

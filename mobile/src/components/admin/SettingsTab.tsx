@@ -2,6 +2,7 @@ import { canFloat } from '@wallwishes/branding';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Archive, ArchiveRestore, Save, Shield, Sparkles, Trash2 } from 'lucide-react-native';
+import { confirmsSessionDeletion } from '@wallwishes/organizer-client';
 import { prepareSessionSettings, type SessionSettingsDraft } from '@wallwishes/session-config';
 import {
   sessionToSettingsDraft,
@@ -12,6 +13,7 @@ import { M3Button } from '@/components/ui/M3Button';
 import { KioskBrandingFields } from '@/components/ui/BrandingFields';
 import { M3Card } from '@/components/ui/M3Card';
 import { M3Dialog } from '@/components/ui/M3Dialog';
+import { M3TextField } from '@/components/ui/M3TextField';
 import {
   SessionBrandingSection,
   SessionEngagementSection,
@@ -39,7 +41,8 @@ export function SettingsTab() {
     } : current);
   };
 
-  const [deleteSessionOpen, setDeleteSessionOpen] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState<string | null>(null);
+  const setDeleteSessionOpen = (open: boolean) => setDeleteConfirmation(open ? '' : null);
   const [deletingSession, setDeletingSession] = useState(false);
 
   const settingsBaseline = useRef<SessionAdmin | null>(null);
@@ -106,13 +109,11 @@ export function SettingsTab() {
   };
 
   const handleConfirmDeleteSession = async () => {
-    if (deletingSession) return;
+    if (deletingSession || !deleteConfirmation || !confirmsSessionDeletion(session.id, deleteConfirmation)) return;
     setDeletingSession(true);
     try {
-      const deleted = await deleteSession();
-      if (deleted) {
-        setDeleteSessionOpen(false);
-      }
+      const deleted = await deleteSession(deleteConfirmation);
+      setDeleteConfirmation(deleted ? null : '');
     } finally {
       setDeletingSession(false);
     }
@@ -268,7 +269,7 @@ export function SettingsTab() {
 
       {/* Delete Entire Session Confirmation Dialog */}
       <M3Dialog
-        open={deleteSessionOpen}
+        open={deleteConfirmation !== null}
         title="Delete Entire Session?"
         onClose={() => {
           if (!deletingSession) setDeleteSessionOpen(false);
@@ -284,6 +285,7 @@ export function SettingsTab() {
             <M3Button
               title="Delete Session"
               variant="danger"
+              disabled={!confirmsSessionDeletion(session.id, deleteConfirmation)}
               loading={deletingSession}
               onPress={() => void handleConfirmDeleteSession()}
             />
@@ -300,9 +302,20 @@ export function SettingsTab() {
           <Text style={{ color: palette.onSurface, fontFamily: FONTS.bodyBold }}>
             {session.title}
           </Text>{' '}
-          and all {pledges.length} recorded pledges. Export a ZIP or Excel backup first if you want
-          to keep the records.
+          and all {pledges.length} recorded {session.submission_type === 'textarea' ? 'reviews' : 'pledges'}.
+          Export a ZIP or Excel backup first if you want to keep the records.
         </Text>
+        <Text style={{ color: palette.onSurface, fontFamily: FONTS.bodyRegular }}>
+          Type <Text style={{ fontFamily: FONTS.bodyBold }}>{session.id}</Text> to confirm. This cannot be undone.
+        </Text>
+        <M3TextField
+          label="Session ID"
+          value={deleteConfirmation ?? ''}
+          onChangeText={setDeleteConfirmation}
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!deletingSession}
+        />
       </M3Dialog>
     </View>
   );

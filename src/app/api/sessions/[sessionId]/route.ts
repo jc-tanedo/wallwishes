@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSessionAndAdmin, readRouteJson, privateRoute } from '@/lib/route-guard';
 import { sessionCore } from '@/lib/session-core';
+import { CONFIRM_SESSION_HEADER, confirmsSessionDeletion } from '@/lib/organizer-client';
 import { sessionPatchSchema } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -64,6 +65,12 @@ async function handleDELETE(request: Request, context: RouteContext) {
   const auth = await requireSessionAndAdmin(sessionId, request);
   if (auth.error) return auth.error;
 
+  if (!confirmsSessionDeletion(sessionId, request.headers.get(CONFIRM_SESSION_HEADER))) {
+    return NextResponse.json(
+      { error: 'Confirm the displayed Session ID to delete this event. Refresh the page or update the app if needed.' },
+      { status: 400 }
+    );
+  }
   const deleted = await auth.organizer.deleteSession();
   if (!deleted) {
     return NextResponse.json({ error: 'Session not found' }, { status: 404 });

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Button,
   Card,
+  Dialog,
   IconButton,
   Tab,
   TabContext,
@@ -67,6 +68,7 @@ export function Dashboard({ role }: { role: DashboardRole }) {
     adminToken?: string;
   } | null>(null);
   const [recentSessions, setRecentSessions] = useState<RecentSessionEntry[]>([]);
+  const [removeTarget, setRemoveTarget] = useState<RecentSessionEntry | null>(null);
 
   useEffect(() => {
     setRecentSessions(getRecentSessions());
@@ -363,7 +365,7 @@ export function Dashboard({ role }: { role: DashboardRole }) {
                         variant="standard"
                         size="xs"
                         aria-label={`Remove ${entry.title} from recent`}
-                        onClick={() => setRecentSessions(removeRecentSession(entry.sessionId))}
+                        onClick={() => setRemoveTarget(entry)}
                         icon={<Trash2 className="h-3.5 w-3.5" />}
                       />
                     </div>
@@ -412,6 +414,32 @@ export function Dashboard({ role }: { role: DashboardRole }) {
           )}
         </TabPanel>
       )}
+
+      <Dialog
+        open={Boolean(removeTarget)}
+        title="Remove from Recent Sessions?"
+        onClose={() => setRemoveTarget(null)}
+        actions={
+          <>
+            <Button type="button" variant="text" onClick={() => setRemoveTarget(null)}>Cancel</Button>
+            <Button type="button" variant="filled" onClick={() => {
+              if (!removeTarget) return;
+              setRecentSessions(removeRecentSession(removeTarget.sessionId));
+              setRemoveTarget(null);
+            }}>
+              Remove from Recent
+            </Button>
+          </>
+        }
+      >
+        <p className="break-words text-sm">
+          Remove <strong>{removeTarget?.title}</strong> ({removeTarget?.sessionId}) from this browser’s recent list?
+          The event and its submissions will stay on the server.
+        </p>
+        {removeTarget?.adminToken && (
+          <p className="mt-2 text-sm">This also removes the organizer key from the list. Save your access card first.</p>
+        )}
+      </Dialog>
 
       {createdSession && (
         <SessionAccessDialog

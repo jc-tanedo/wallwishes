@@ -108,7 +108,7 @@ export interface WallAdminContextValue {
     patch: Record<string, unknown>,
     successMessage: string
   ) => Promise<SessionAdmin | null>;
-  deleteSession: () => Promise<boolean>;
+  deleteSession: (confirmation: string) => Promise<boolean>;
   exportFile: (format: string, extra?: Record<string, string>) => Promise<void>;
   downloadAccessCard: () => Promise<void>;
 }
@@ -534,11 +534,11 @@ export function WallAdminProvider({
     ]
   );
 
-  const deleteSession = useCallback(async (): Promise<boolean> => {
+  const deleteSession = useCallback(async (confirmation: string): Promise<boolean> => {
     if (!requireLiveConnection()) return false;
     try {
       const client = await getClient();
-      await client.deleteSession();
+      await client.deleteSession(confirmation);
       await forgetWall(serverUrl, sessionId);
       show('Session deleted');
       router.replace('/walls');

@@ -4,7 +4,7 @@ const config: ExpoConfig = {
   name: 'WallWishes',
   slug: 'wallwishes',
   scheme: 'wallwishes',
-  version: '0.6.5',
+  version: '0.6.6',
   orientation: 'default',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',

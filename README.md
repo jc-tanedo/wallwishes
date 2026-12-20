@@ -341,6 +341,7 @@ Open `/s/[sessionId]/admin?token=<adminToken>` (or scan the Private Admin QR).
   - Flip the **Live on Wall** switch to hide/unhide a drawing on the big screen immediately (even mid-spotlight).
   - Click **✨** to replay any pledge's **Spotlight** on the big screen, **⬇** to download that pledge's black-on-white SVG, or **🗑** to delete.
 - **Wall Settings Tab**:
+  - To permanently delete an event and all its submissions, choose **Delete Session** and type the displayed Session ID. On the web dashboard, confirming removal from **Recent Sessions** clears the local shortcut and its saved key only. The event stays on the server.
   - Use **Archive Session** to close the kiosk to new pledges, or **Unarchive Session** to reopen it. The showcase stays available.
   - **Showcase Wall Style** defaults to **Classic**. Choose **Corkboard** (pinned notes), **Pegboard** (kraft tags on brass hooks), **Guestbook** (cream stationery with wax seals), **Plaques** (wooden wishing plaques on silk cords), **Gala** (midnight velvet with gold foil ink), or **Blueprint** (cyanotype drafting grid with white ink). Each themed style includes matching showcase animations and SVG, PNG, and PDF poster exports, and works with both Grid and Collage layouts independently of light/dark mode. Switching back to Classic restores your floating ink preference.
   - **Show pledge names** controls whether names appear in the showcase grid and spotlight. Names are shown by default.
@@ -485,7 +486,7 @@ All **Dashboard** and **Super-Admin** endpoints accept either the web HttpOnly s
 | `POST /api/sessions` | Dashboard | Create a session (all body fields optional with defaults); returns `{ session, adminToken }` |
 | `GET /api/sessions/[id]` | Public / Admin | Fetch public session config & `{ total, visible, hidden }` pledge counts (or full admin config with `?scope=admin` + Admin auth) |
 | `PATCH /api/sessions/[id]` | Admin | Update branding, theme, grid, timing, or fields; emits `session:updated` SSE |
-| `DELETE /api/sessions/[id]` | Admin | Permanently delete session and cascading pledges |
+| `DELETE /api/sessions/[id]` | Admin | Permanently delete the session and its submissions. Requires `x-wallwishes-confirm-session` matching the session ID |
 | `POST /api/sessions/[id]/verify-admin` | Admin | Validate Organizer Key via header or JSON body (sets web admin stream cookie) |
 | `GET /api/sessions/[id]/pledges` | Public / Admin | List visible pledges (pass `?includeHidden=1` with Admin auth for all) |
 | `POST /api/sessions/[id]/pledges` | Public | Submit pledge + signature SVG paths; emits `pledge:created` SSE |

@@ -1,3 +1,4 @@
+import { DELETE as sessionDELETE } from '@/app/api/sessions/[sessionId]/route';
 import { createOrganizerClient } from '@/lib/organizer-client';
 import { PATCH as pledgePATCH } from '@/app/api/sessions/[sessionId]/pledges/[pledgeId]/route';
 import { POST as spotlightPOST } from '@/app/api/sessions/[sessionId]/pledges/[pledgeId]/spotlight/route';
@@ -435,4 +436,26 @@ it('legacy organizers can moderate illustrations but cannot publish unseen revie
     }
     assert.equal((await core.public.listPledges(session.id)).length, 1);
   }
+});
+
+it('rejects unconfirmed event deletion and preserves the event and submissions until confirmed', async (t) => {
+  const core = await createTestSessionCore();
+  t.after(() => core.close());
+  t.mock.method(sessionCore, 'admin', core.admin);
+  const { session, adminToken } = await core.createSession({ title: 'Town hall', submission_type: 'textarea' });
+  await core.public.submitPledge(session.id, { name: 'Guest', review_text: 'Wonderful' });
+  const context = { params: Promise.resolve({ sessionId: session.id }) };
+  const send = (path: string, init?: RequestInit) =>
+    sessionDELETE(new Request('https://wall.test' + path, init), context);
+  for (const typed of [null, 'otherevt']) {
+    const headers = new Headers({ 'x-admin-token': adminToken });
+    if (typed) headers.set('x-wallwishes-confirm-session', typed);
+    const response = await send('/api/sessions/' + session.id, { method: 'DELETE', headers });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /session ID/i);
+    assert.equal((await core.public.listPledges(session.id)).length, 1);
+  }
+  const client = createOrganizerClient(session.id, adminToken, send);
+  assert.equal((await client.deleteSession(session.id)).status, 200);
+  assert.equal(await core.public.getSession(session.id), null);
 });
