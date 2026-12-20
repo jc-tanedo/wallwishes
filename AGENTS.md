@@ -8,6 +8,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## Release APK retention
+
+The user approves automatic deletion of older WallWishes APK assets during releases to keep the three most recent APK-bearing releases. No additional confirmation is needed for this cleanup. This approval excludes release records, tags, and other assets.
+
 ## Agent skills
 
 ### Issue tracker

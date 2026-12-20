@@ -4,7 +4,7 @@ const config: ExpoConfig = {
   name: 'WallWishes',
   slug: 'wallwishes',
   scheme: 'wallwishes',
-  version: '0.6.6',
+  version: '0.6.7',
   orientation: 'default',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
@@ -25,6 +25,7 @@ const config: ExpoConfig = {
     package: 'dev.jczr.wallwishes',
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
+      backgroundImage: './assets/adaptive-background.png',
       backgroundColor: '#6944DC',
     },
     permissions: ['CAMERA'],
